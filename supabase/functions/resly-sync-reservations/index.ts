@@ -317,12 +317,11 @@ Deno.serve(async (req) => {
         update.is_owner_stay = ownerStay;
         update.flags_source = 'auto';
       }
-      // An adopted job keeps the date, time and notes a human chose.
+      // The date follows the booking. Time, hours and notes are set once, when
+      // the job is created, and never rewritten: once a job exists they are
+      // the office's call (2 Dec 2026, Guesty reset a hand-set duration).
       if (!adoptedManual) {
         update.scheduled_date = checkoutDate;
-        update.scheduled_time = scheduledTime;
-        update.notes = notes;
-        if (minutes) { update.estimated_duration = minutes; update.duration_minutes = minutes; }
         if (String(existingJob.status) === 'cancelled') update.status = 'pending_cleaner';
       }
       if (!dryRun) {

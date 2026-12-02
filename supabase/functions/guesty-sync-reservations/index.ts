@@ -577,10 +577,9 @@ Deno.serve(async (req) => {
       // The date still follows the booking, because a clean on the day after
       // the guest leaves is no clean at all. The time, the duration and the
       // notes are a human's call and stay put.
-      const humanBooked = adoptedManual || String(existingJob.source ?? '') === 'manual';
 
       const dateChanged = !adoptedManual && existingJob.scheduled_date !== scheduledDate;
-      const timeChanged = !humanBooked && existingJob.scheduled_time !== scheduledTime;
+      const timeChanged = false; // time is never rewritten on an existing job (see below)
       const shouldRevive = existingJob.status === 'cancelled';
       const refsChanged = refs.length !== (existingJob.source_external_refs || []).length;
       // A human flag beats a computed one, so a nightly run never undoes what
@@ -603,12 +602,11 @@ Deno.serve(async (req) => {
         source_synced_at: new Date().toISOString(),
         guesty_reservation_id: reservationId,
       };
-      if (!humanBooked) {
-        // The sync created this job, so the sync owns its shape.
-        Object.assign(update, durationFields(property));
-        update.scheduled_time = scheduledTime;
-        update.notes = notes;
-      }
+      // Time, hours and notes are set ONCE, when the sync creates the job, and
+      // never again. 2 Dec 2026: a run reset Elysian 6 Dec from the 3.75h BJ
+      // had set for two cleaners back to the property's 7.5h total, because
+      // the job was sync-created and a back-to-back flag change made it
+      // "updated". Once a job exists those fields are the office's call.
       if (!adoptedManual) {
         update.scheduled_date = scheduledDate;
         update.status = shouldRevive ? 'pending_cleaner' : existingJob.status;
