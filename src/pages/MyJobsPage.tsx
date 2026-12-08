@@ -19,6 +19,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { acceptJob, declineJob } from '@/lib/jobAssignment';
 import { jobLabel } from '@/lib/jobLabel';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 // Dark-theme status chips (matches src/components/ui/status-badge.tsx tones) —
 // translucent tint + bright text, no more pastel light stickers on dark cards.
@@ -71,7 +72,7 @@ export default function MyJobsPage() {
     queryFn: async () => {
       const { data: acceptances, error } = await supabase
         .from('job_acceptances')
-        .select('id, job_id, acceptance_status, sms_sent_at, jobs(id, scheduled_date, scheduled_time, estimated_duration, status, cleaner_1_id, cleaner_2_id, notes, client_name, properties(property_name, address, client_name, client_type, first_clean))')
+        .select('id, job_id, acceptance_status, sms_sent_at, jobs(id, scheduled_date, scheduled_time, estimated_duration, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes, client_name, properties(property_name, address, client_name, client_type, first_clean))')
         .eq('cleaner_id', user!.id)
         .eq('acceptance_status', 'pending');
       if (error) throw error;
@@ -98,7 +99,7 @@ export default function MyJobsPage() {
     queryFn: async () => {
       let query = supabase
         .from('jobs')
-        .select('id, scheduled_date, scheduled_time, status, estimated_duration, cleaner_1_id, cleaner_2_id, notes, client_name, properties(property_name, address, client_name, client_type, first_clean)')
+        .select('id, scheduled_date, scheduled_time, status, estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes, client_name, properties(property_name, address, client_name, client_type, first_clean)')
         .gte('scheduled_date', dateFrom)
         .lte('scheduled_date', dateTo)
         .in('status', ['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled'])
@@ -106,7 +107,7 @@ export default function MyJobsPage() {
         .order('scheduled_time', { ascending: true });
 
       if (role === 'cleaner' || role === 'head_cleaner') {
-        query = query.or(`cleaner_1_id.eq.${user!.id},cleaner_2_id.eq.${user!.id}`);
+        query = query.or(onJobFilter(user!.id));
       }
 
       const { data, error } = await query;
@@ -115,8 +116,7 @@ export default function MyJobsPage() {
       // Fetch cleaner profiles for avatar initials
       const cleanerIds = new Set<string>();
       (data ?? []).forEach((j: any) => {
-        if (j.cleaner_1_id) cleanerIds.add(j.cleaner_1_id);
-        if (j.cleaner_2_id) cleanerIds.add(j.cleaner_2_id);
+        jobCleanerIds(j).forEach((id) => cleanerIds.add(id));
       });
 
       let profileMap: Record<string, string> = {};
@@ -136,8 +136,7 @@ export default function MyJobsPage() {
         address: j.properties?.address ?? null,
         client_type: j.properties?.client_type ?? null,
         first_clean: j.properties?.first_clean === true,
-        cleaners: [j.cleaner_1_id, j.cleaner_2_id]
-          .filter(Boolean)
+        cleaners: jobCleanerIds(j)
           .map((id: string) => ({ id, name: profileMap[id] || '?' })),
       }));
     },

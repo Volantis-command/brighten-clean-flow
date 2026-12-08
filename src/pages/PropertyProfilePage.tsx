@@ -23,6 +23,7 @@ import PropertyProfileForm from '@/components/properties/PropertyProfileForm';
 import ScheduleCleanModal from '@/components/client-detail/ScheduleCleanModal';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 const ROOMS = ['Kitchen', 'Bathroom', 'Bedroom', 'Lounge', 'Balcony', 'Entry', 'Other'];
 
@@ -220,7 +221,7 @@ function FormsTab({ propertyId }: { propertyId: string }) {
     queryFn: async () => {
       const { data } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, completion_notes, completion_photos, completion_form_completed_at, clock_on, clock_off, duration_minutes, report_token')
+        .select('id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, completion_notes, completion_photos, completion_form_completed_at, clock_on, clock_off, duration_minutes, report_token')
         .eq('property_id', propertyId)
         .eq('status', 'completed')
         .order('scheduled_date', { ascending: false });
@@ -228,7 +229,7 @@ function FormsTab({ propertyId }: { propertyId: string }) {
     },
   });
 
-  const cleanerIds = [...new Set(completedJobs.flatMap(j => [j.cleaner_1_id, j.cleaner_2_id].filter(Boolean)))];
+  const cleanerIds = [...new Set(completedJobs.flatMap(j => jobCleanerIds(j)))];
   const { data: cleaners = [] } = useQuery({
     queryKey: ['property-form-cleaners', cleanerIds],
     queryFn: async () => {
@@ -279,7 +280,7 @@ function FormsTab({ propertyId }: { propertyId: string }) {
         const jobPhotos = photosByJob[job.id] || [];
         const completionPhotos = job.completion_photos || [];
         const allPhotos = [...completionPhotos, ...jobPhotos.map((p: any) => p.public_url || p.storage_path)].filter(Boolean);
-        const cleaner = cleanerMap[job.cleaner_1_id] || '—';
+        const cleaner = jobCleanerIds(job).map(id => cleanerMap[id]).filter(Boolean).join(', ') || '—';
 
         return (
           <div key={job.id} className="bg-card rounded-2xl border border-border overflow-hidden">

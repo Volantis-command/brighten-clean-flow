@@ -23,6 +23,7 @@ import CleanFormsArchive from '@/components/client-portal/CleanFormsArchive';
 import ReportIssueDialog from '@/components/client-portal/ReportIssueDialog';
 import PendingBookingsCard from '@/components/client-portal/PendingBookingsCard';
 import ClientFeedbackDialog from '@/components/client-feedback/ClientFeedbackDialog';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function MagicLinkPropertyPage() {
   const { token, id: propertyId } = useParams<{ token: string; id: string }>();
@@ -86,7 +87,7 @@ export default function MagicLinkPropertyPage() {
     enabled: !!propertyId && !!clientProp,
   });
 
-  const cleanerIds = [...new Set(jobs.flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id]).filter(Boolean))];
+  const cleanerIds = [...new Set(jobs.flatMap((j: any) => jobCleanerIds(j)))];
   const { data: cleanerProfiles = [] } = useQuery({
     queryKey: ['magic-cleaners', cleanerIds],
     queryFn: async () => {
@@ -384,8 +385,7 @@ export default function MagicLinkPropertyPage() {
             <div className="grid grid-cols-2 gap-3 text-sm mb-4">
               <InfoItem label="Date" value={format(new Date(lastCompleteJob.scheduled_date + 'T00:00:00'), 'dd MMM yyyy')} />
               <InfoItem label="Cleaners" value={
-                [lastCompleteJob.cleaner_1_id, lastCompleteJob.cleaner_2_id]
-                  .filter(Boolean)
+                jobCleanerIds(lastCompleteJob)
                   .map((id: string) => nameMap[id] || 'Cleaner')
                   .join(', ') || '—'
               } />

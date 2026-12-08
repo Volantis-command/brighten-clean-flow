@@ -15,11 +15,16 @@ import { SessionStatus } from '@/components/staff/ShadowCleansPanel';
 import {
   addShadowClean, cancelShadowClean, fetchJobSessions, fetchTrainees, type ShadowClean,
 } from '@/lib/shadowCleans';
+import { isOnJob } from '@/lib/jobCleaners';
 
 export default function JobShadowSection({
   job,
 }: {
-  job: { id: string; scheduled_date: string; status: string; cleaner_1_id: string | null; cleaner_2_id: string | null };
+  job: {
+    id: string; scheduled_date: string; status: string;
+    cleaner_1_id: string | null; cleaner_2_id: string | null;
+    cleaner_3_id?: string | null; cleaner_4_id?: string | null;
+  };
 }) {
   const qc = useQueryClient();
   const [pick, setPick] = useState('');
@@ -53,7 +58,7 @@ export default function JobShadowSection({
 
   const live = sessions.filter(s => s.status !== 'cancelled');
   const onJob = new Set(live.map(s => s.trainee_id));
-  const available = trainees.filter(t => t.id !== job.cleaner_1_id && t.id !== job.cleaner_2_id && !onJob.has(t.id));
+  const available = trainees.filter(t => !isOnJob(job, t.id) && !onJob.has(t.id));
 
   // Nothing to show on a finished or cancelled job that never had a shadow.
   if (!canBook && live.length === 0) return null;

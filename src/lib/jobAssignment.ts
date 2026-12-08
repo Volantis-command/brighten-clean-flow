@@ -18,7 +18,7 @@
  * (or 'pending_cleaner' if cleaner was removed).
  *
  * Callers should:
- *   1. Update jobs.cleaner_1_id / cleaner_2_id first.
+ *   1. Update jobs.cleaner_1_id .. cleaner_4_id first.
  *   2. Then call syncJobAssignment(jobId).
  *
  * For cleaner-initiated accept/decline, use acceptJob / declineJob.
@@ -27,6 +27,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { createAlert, createAlertForUser } from '@/lib/alerts';
 import { sendJobSms } from '@/lib/sendJobSms';
+import { CLEANER_SLOTS, MAX_CLEANERS, jobCleanerIds, slotOf, type CleanerSlot } from '@/lib/jobCleaners';
 
 export type JobStatus =
   | 'scheduled'
@@ -57,8 +58,8 @@ interface SyncOptions {
 }
 
 /**
- * Reconcile job.status and job_acceptances rows with the current cleaner_1_id / cleaner_2_id
- * values on the jobs row. Call this AFTER updating cleaner assignment on the job.
+ * Reconcile job.status and job_acceptances rows with the current cleaner slots
+ * (cleaner_1_id .. cleaner_4_id) on the jobs row. Call this AFTER updating cleaner assignment on the job.
  */
 export async function syncJobAssignment(
   jobId: string,
@@ -68,7 +69,7 @@ export async function syncJobAssignment(
 
   const { data: job, error: jobErr } = await supabase
     .from('jobs')
-    .select('id, status, cleaner_1_id, cleaner_2_id')
+    .select('id, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id')
     .eq('id', jobId)
     .single();
 
@@ -80,7 +81,7 @@ export async function syncJobAssignment(
   // Never overwrite terminal / in-flight statuses.
   if (LOCKED_STATUSES.includes(job.status as JobStatus)) return;
 
-  const assignedCleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean) as string[];
+  const assignedCleanerIds = jobCleanerIds(job);
 
   // Load existing acceptances
   const { data: existing } = await supabase
@@ -130,9 +131,7 @@ export async function syncJobAssignment(
     newStatus = 'pending_cleaner';
   } else {
     // Check if every assigned cleaner has already accepted (and not forced to re-accept)
-    const allAccepted =
-      !forceReaccept &&
-      assignedCleanerIds.every((cid) => existingMap.get(cid)?.acceptance_status === 'accepted');
+    const allAccepted = !forceReaccept && everyCleanerAccepted(job, existingMap);
     newStatus = allAccepted ? 'confirmed' : 'awaiting_cleaner_acceptance';
   }
 
@@ -170,7 +169,7 @@ export async function syncJobAssignment(
 
     if (sendSms) {
       try {
-        // send-job-sms targets the current cleaner_1_id / cleaner_2_id on the job.
+        // send-job-sms targets the cleaners currently in the job's slots.
         await sendJobSms({ job_id: jobId });
       } catch (err) {
         console.error('[jobAssignment] send-job-sms failed', err);
@@ -263,26 +262,13 @@ export async function declineJob(
   // Remove from the job's cleaner slot(s)
   const { data: job } = await supabase
     .from('jobs')
-    .select('cleaner_1_id, cleaner_2_id, scheduled_date, properties(property_name)')
+    .select('cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, scheduled_date, properties(property_name)')
     .eq('id', jobId)
     .single();
 
   if (!job) return;
 
-  const update: Record<string, any> = {};
-  if (job.cleaner_1_id === cleanerId) update.cleaner_1_id = null;
-  if (job.cleaner_2_id === cleanerId) update.cleaner_2_id = null;
-
-  // If both cleaner slots are now empty -> pending_cleaner. Otherwise leave status alone
-  // (the remaining cleaner may still be awaiting_cleaner_acceptance or already accepted).
-  const remainingCleaners = [
-    update.cleaner_1_id === undefined ? job.cleaner_1_id : update.cleaner_1_id,
-    update.cleaner_2_id === undefined ? job.cleaner_2_id : update.cleaner_2_id,
-  ].filter(Boolean);
-
-  if (remainingCleaners.length === 0) {
-    update.status = 'pending_cleaner';
-  }
+  const update = declineUpdate(job, cleanerId);
 
   if (Object.keys(update).length > 0) {
     await supabase.from('jobs').update(update as any).eq('id', jobId);
@@ -313,6 +299,77 @@ export async function declineJob(
   }
 }
 
+// ── Picking a team in a form ────────────────────────────────────────────────
+// Forms hold the team as a fixed list of MAX_CLEANERS strings ('' = empty).
+
+/** An empty team: MAX_CLEANERS blank slots. */
+export function emptyTeam(): string[] {
+  return Array(MAX_CLEANERS).fill('');
+}
+
+/** A job's cleaners as a form team, gaps closed up. */
+export function teamFromJob(job: any): string[] {
+  return compactTeam(jobCleanerIds(job));
+}
+
+/** Drop blanks and repeats, keep the order, pad back out to MAX_CLEANERS. */
+export function compactTeam(team: Array<string | null | undefined>): string[] {
+  const ids: string[] = [];
+  team.forEach((id) => { if (id && !ids.includes(id)) ids.push(id); });
+  return [...ids, ...emptyTeam()].slice(0, MAX_CLEANERS);
+}
+
+/**
+ * Put a pick into slot `index` (0 based); '' or null clears it. Later slots
+ * move up to close any gap, so clearing Cleaner 2 makes Cleaner 3 the new 2.
+ */
+export function setTeamSlot(team: string[], index: number, value: string | null | undefined): string[] {
+  const next = [...team];
+  next[index] = value || '';
+  return compactTeam(next);
+}
+
+/** Slot `index` is shown when it is the first, already filled, or the one before it is filled. */
+export function isTeamSlotVisible(team: string[], index: number): boolean {
+  return index === 0 || !!team[index] || !!team[index - 1];
+}
+
+/** cleaner_1_id .. cleaner_4_id for an insert or update, null when empty. */
+export function teamSlotsPayload(team: Array<string | null | undefined>): Record<CleanerSlot, string | null> {
+  const ids = compactTeam(team);
+  return Object.fromEntries(CLEANER_SLOTS.map((slot, i) => [slot, ids[i] || null])) as Record<CleanerSlot, string | null>;
+}
+
+/**
+ * The jobs update for a cleaner declining: clear whichever slot(s) they hold,
+ * and drop the job back to 'pending_cleaner' only when nobody is left in any
+ * slot. Otherwise status is left alone (the others may still be awaiting
+ * acceptance or already accepted). Pure, so it can be tested.
+ */
+export function declineUpdate(job: any, cleanerId: string): Record<string, any> {
+  const update: Record<string, any> = {};
+  const remaining: Record<string, any> = { ...job };
+  // A person should only ever hold one slot, but clear every slot they are in.
+  let slot: CleanerSlot | null;
+  while ((slot = slotOf(remaining, cleanerId))) {
+    update[slot] = null;
+    remaining[slot] = null;
+  }
+  if (jobCleanerIds(remaining).length === 0) {
+    update.status = 'pending_cleaner';
+  }
+  return update;
+}
+
+/** True when every cleaner on the job has an accepted row. */
+export function everyCleanerAccepted(
+  job: any,
+  acceptanceByCleaner: Map<string, { acceptance_status: string | null }>
+): boolean {
+  const ids = jobCleanerIds(job);
+  return ids.length > 0 && ids.every((cid) => acceptanceByCleaner.get(cid)?.acceptance_status === 'accepted');
+}
+
 /**
  * Returns the initial status that should be set on a newly-created job.
  *
@@ -330,8 +387,7 @@ export async function declineJob(
  * that should be yellow — never a failed insert that blocks the user.
  */
 export function initialJobStatusForAssignment(
-  _cleaner1Id: string | null | undefined,
-  _cleaner2Id: string | null | undefined
+  _cleaners: Array<string | null | undefined> | Partial<Record<CleanerSlot, string | null>>
 ): JobStatus {
   return 'scheduled';
 }

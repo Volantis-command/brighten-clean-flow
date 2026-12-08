@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { sendJobSms } from '@/lib/sendJobSms';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 const AREA_OPTIONS = ['Bedrooms', 'Bathrooms', 'Kitchen', 'Living Areas', 'Laundry', 'Outdoor', 'General'];
 const OUTCOMES = [
@@ -81,7 +82,7 @@ export default function JobAuditPage() {
     }).eq('id', job.id);
 
     // Append audit_rating to each assigned cleaner's audit_scores
-    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean) as string[];
+    const cleanerIds = jobCleanerIds(job);
     for (const cId of cleanerIds) {
       const { data: profile } = await supabase.from('profiles').select('audit_scores').eq('id', cId).maybeSingle();
       const existing = (profile?.audit_scores as number[]) || [];

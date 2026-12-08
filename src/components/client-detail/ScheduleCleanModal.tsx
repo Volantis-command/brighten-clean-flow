@@ -17,7 +17,7 @@ import { format } from 'date-fns';
 import { JOB_CLEAN_TYPES } from '@/lib/serviceTypes';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { syncJobAssignment, initialJobStatusForAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, initialJobStatusForAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
 import { DURATIONS } from '@/lib/jobDurations';
 
 // Was a local list that only ever lived in this file's UI: the value was
@@ -45,7 +45,10 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
   const [date, setDate] = useState<Date | undefined>();
   const [time, setTime] = useState('09:00');
   const [duration, setDuration] = useState('120');
-  const [cleanerId, setCleanerId] = useState('');
+  // Up to four cleaners, in slot order ('' = empty).
+  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const cleanerId = team[0];
+  const hasCleaner = team.some(Boolean);
   const [priceExGst, setPriceExGst] = useState('');
   const [priceIncGst, setPriceIncGst] = useState('');
   const [gstMode, setGstMode] = useState<'ex' | 'inc'>('ex');
@@ -55,6 +58,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
   const [availabilityOverride, setAvailabilityOverride] = useState(false);
 
   const { unavailableMap, unavailableReason } = useAllCleanerAvailability(date, cleaners.map((c: any) => c.id));
+  const anyUnavailable = team.some((id) => id && unavailableMap[id]);
 
   // Helper to set both prices from one value
   const setPriceFromEx = (val: string) => {
@@ -103,7 +107,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
       setDate(undefined);
       setTime('09:00');
       setDuration('120');
-      setCleanerId('');
+      setTeam(emptyTeam());
       setPriceExGst('');
       setPriceIncGst('');
       setGstMode('ex');
@@ -123,7 +127,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
   const handleSave = async () => {
     if (!propertyId) { toast.error('Please select a property.'); return; }
     if (!date) { toast.error('Please select a date.'); return; }
-    if (cleanerId && unavailableMap[cleanerId] && !availabilityOverride) {
+    if (anyUnavailable && !availabilityOverride) {
       toast.error('This cleaner is unavailable. Choose another cleaner or confirm the admin override.');
       return;
     }
@@ -134,7 +138,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
       // If no price → awaiting_quote. If priced → state machine decides yellow (no cleaner)
       // or yellow (cleaner assigned, awaiting accept).
       const status = hasPrice
-        ? initialJobStatusForAssignment(cleanerId || null, null)
+        ? initialJobStatusForAssignment(team)
         : 'awaiting_quote';
 
       const finalExGst = hasPrice ? parseFloat(priceExGst) : null;
@@ -145,7 +149,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
         scheduled_date: format(date, 'yyyy-MM-dd'),
         scheduled_time: time,
         estimated_duration: parseInt(duration),
-        cleaner_1_id: cleanerId || null,
+        ...teamSlotsPayload(team),
         price_ex_gst: finalExGst,
         price_inc_gst: finalIncGst,
         notes: notes || null,
@@ -158,8 +162,8 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
         status,
         source: 'manual',
         frequency,
-        availability_override: Boolean(cleanerId && unavailableMap[cleanerId] && availabilityOverride),
-        availability_override_reason: cleanerId && unavailableMap[cleanerId] && availabilityOverride
+        availability_override: Boolean(anyUnavailable && availabilityOverride),
+        availability_override_reason: anyUnavailable && availabilityOverride
           ? 'Admin manually overrode cleaner availability from the client scheduling panel.'
           : null,
       } as any).select('id').single();
@@ -179,6 +183,7 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
             priceExGst: finalExGst,
             priceIncGst: finalIncGst,
             notes: notes || null,
+            // The recurring series carries Cleaner 1 only, as it always has.
             cleanerId: cleanerId || null,
             estimatedDuration: parseInt(duration),
             source: 'manual',
@@ -204,12 +209,12 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
         });
 
         // Run cleaner assignment sync (acceptance rows, alerts, SMS) if a cleaner was picked.
-        if (cleanerId) {
+        if (hasCleaner) {
           await syncJobAssignment(jobData.id, { sendSms: true });
         }
 
         const recurringLabel = frequency !== 'one-off' ? ` + recurring ${frequency} series` : '';
-        toast.success(`Job scheduled${recurringLabel}, client${cleanerId ? ' + cleaner' : ''} notified ✓`);
+        toast.success(`Job scheduled${recurringLabel}, client${hasCleaner ? ' + cleaner' : ''} notified ✓`);
       } else {
         toast.warning('No price set — job saved as Awaiting Quote. Set price to notify client and create invoice.');
       }
@@ -328,19 +333,23 @@ export default function ScheduleCleanModal({ open, onOpenChange, clientId, clien
 
           {/* Cleaner */}
           <div className="space-y-1">
-            <Label className="text-sm font-semibold">Assigned Cleaner</Label>
-            <Select value={cleanerId || '__none__'} onValueChange={v => { setCleanerId(v === '__none__' ? '' : v); setAvailabilityOverride(false); }}>
-              <SelectTrigger className="rounded-xl"><SelectValue placeholder="Select cleaner" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">None</SelectItem>
-                {cleaners.map((c: any) => (
-                  <SelectItem key={c.id} value={c.id} className={unavailableMap[c.id] ? 'opacity-60' : ''}>
-                    {getCleanerLabel(c)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {cleanerId && unavailableMap[cleanerId] && (
+            {team.map((id, i) => isTeamSlotVisible(team, i) && (
+              <div key={i} className="space-y-1">
+                <Label className="text-sm font-semibold">{i === 0 ? 'Assigned Cleaner' : `Cleaner ${i + 1} (optional)`}</Label>
+                <Select value={id || '__none__'} onValueChange={v => { setTeam(t => setTeamSlot(t, i, v === '__none__' ? '' : v)); setAvailabilityOverride(false); }}>
+                  <SelectTrigger className="rounded-xl"><SelectValue placeholder={i === 0 ? 'Select cleaner' : 'None'} /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">None</SelectItem>
+                    {cleaners.filter((c: any) => !team.some((other, j) => j !== i && other === c.id)).map((c: any) => (
+                      <SelectItem key={c.id} value={c.id} className={unavailableMap[c.id] ? 'opacity-60' : ''}>
+                        {getCleanerLabel(c)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
+            {anyUnavailable && (
               <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3">
                 <input
                   type="checkbox"

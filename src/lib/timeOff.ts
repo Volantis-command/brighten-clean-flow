@@ -8,6 +8,7 @@
 
 import { addDays, format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
+import { CLEANER_COLUMNS, CLEANER_SLOTS, isOnJob } from '@/lib/jobCleaners';
 
 export interface TimeOffRow {
   id: string;
@@ -95,11 +96,11 @@ export async function fetchTimeOff(days = 35): Promise<TimeOff[]> {
     // Anything still on their name during leave is work that needs moving.
     supabase
       .from('jobs')
-      .select('id, scheduled_date, cleaner_1_id, cleaner_2_id')
+      .select(`id, scheduled_date, ${CLEANER_COLUMNS}`)
       .gte('scheduled_date', today)
       .lte('scheduled_date', until)
       .not('status', 'in', '(cancelled,completed)')
-      .or(`cleaner_1_id.in.(${ids.join(',')}),cleaner_2_id.in.(${ids.join(',')})`),
+      .or(CLEANER_SLOTS.map((slot) => `${slot}.in.(${ids.join(',')})`).join(',')),
   ]);
 
   const names = new Map(((people as any[]) || []).map((p) => [p.id, p.full_name || 'Unnamed cleaner']));
@@ -112,7 +113,7 @@ export async function fetchTimeOff(days = 35): Promise<TimeOff[]> {
     end_date: r.end_date,
     reason: r.reason,
     clashingJobs: ((jobs as any[]) || []).filter(
-      (j) => (j.cleaner_1_id === r.user_id || j.cleaner_2_id === r.user_id) && isOnDate(r, j.scheduled_date),
+      (j) => isOnJob(j, r.user_id) && isOnDate(r, j.scheduled_date),
     ).length,
   }));
 }

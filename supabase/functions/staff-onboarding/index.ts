@@ -433,7 +433,7 @@ Deno.serve(async (req) => {
         }
         const { data: job, error: jobError } = await admin
           .from("jobs")
-          .select("id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, properties(property_name, address, suburb)")
+          .select("id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address, suburb)")
           .eq("id", jobId)
           .maybeSingle();
         if (jobError) throw jobError;
@@ -451,7 +451,7 @@ Deno.serve(async (req) => {
         if (!job.cleaner_1_id) {
           return json({ error: "Assign Cleaner 1 to this job first. They supervise the shadow clean." }, 409);
         }
-        if (job.cleaner_1_id === traineeId || job.cleaner_2_id === traineeId) {
+        if ([job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].includes(traineeId)) {
           return json({ error: "That cleaner is already working this job, so it can't be their shadow clean." }, 409);
         }
         const { data: onboarding } = await admin

@@ -1329,6 +1329,9 @@ export type Database = {
           checkout_time: string | null
           cleaner_1_id: string | null
           cleaner_2_id: string | null
+          cleaner_3_id: string | null
+          cleaner_4_id: string | null
+          cleaner_ids: string[] | null
           cleaner_notes: string | null
           cleaner_reminder_sms_sent_at: string | null
           client_booking_sms_sent_at: string | null
@@ -1428,6 +1431,8 @@ export type Database = {
           checkout_time?: string | null
           cleaner_1_id?: string | null
           cleaner_2_id?: string | null
+          cleaner_3_id?: string | null
+          cleaner_4_id?: string | null
           cleaner_notes?: string | null
           cleaner_reminder_sms_sent_at?: string | null
           client_booking_sms_sent_at?: string | null
@@ -1527,6 +1532,8 @@ export type Database = {
           checkout_time?: string | null
           cleaner_1_id?: string | null
           cleaner_2_id?: string | null
+          cleaner_3_id?: string | null
+          cleaner_4_id?: string | null
           cleaner_notes?: string | null
           cleaner_reminder_sms_sent_at?: string | null
           client_booking_sms_sent_at?: string | null

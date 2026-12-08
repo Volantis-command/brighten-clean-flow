@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
 
     const { data: upcomingJobs } = await supabase
       .from('jobs')
-      .select('id, scheduled_date, scheduled_time, property_id, cleaner_1_id, cleaner_2_id, client_reminder_sms_sent_at, cleaner_reminder_sms_sent_at, properties(property_name, address, suburb, client_name)')
+      .select('id, scheduled_date, scheduled_time, property_id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, client_reminder_sms_sent_at, cleaner_reminder_sms_sent_at, properties(property_name, address, suburb, client_name)')
       .in('status', ['scheduled', 'confirmed'])
       .in('scheduled_date', [todayStr, tomorrowStr, dayAfterStr])
       .not('cleaner_1_id', 'is', null);
@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
 
       // ─── CLEANER REMINDER: 1.5-2.5 hours before ───
       if (hoursUntilJob >= 1.5 && hoursUntilJob <= 2.5 && !(job as any).cleaner_reminder_sms_sent_at) {
-        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean) as string[];
+        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean) as string[];
 
         for (const cleanerId of cleanerIds) {
           const { data: cleanerProfile } = await supabase

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 export interface ScheduleJob {
   /** Same-day check-in: the clean has a hard deadline, not "sometime today". */
@@ -14,6 +15,8 @@ export interface ScheduleJob {
   estimated_duration: number | null;
   cleaner_1_id: string | null;
   cleaner_2_id: string | null;
+  cleaner_3_id: string | null;
+  cleaner_4_id: string | null;
   status: string;
   price_ex_gst: number | null;
   price_inc_gst: number | null;
@@ -76,7 +79,7 @@ export function useScheduleJobs() {
         .order('scheduled_time', { ascending: true });
 
       if (!isAdmin && user) {
-        query = query.or(`cleaner_1_id.eq.${user.id},cleaner_2_id.eq.${user.id}`);
+        query = query.or(onJobFilter(user.id));
       }
 
       const { data, error } = await query;
@@ -113,6 +116,8 @@ export function useScheduleJobs() {
     estimated_duration: null,
     cleaner_1_id: null,
     cleaner_2_id: null,
+    cleaner_3_id: null,
+    cleaner_4_id: null,
     status: 'pending_suggestion',
     price_ex_gst: null,
     price_inc_gst: null,
@@ -138,7 +143,7 @@ export function useScheduleJobs() {
   // Merge: real jobs first, then suggestions (sorted by date in calendar views)
   const allJobs = [...jobs, ...suggestionJobs];
 
-  const cleanerIds = [...new Set(jobs.flatMap(j => [j.cleaner_1_id, j.cleaner_2_id]).filter(Boolean))] as string[];
+  const cleanerIds = [...new Set(jobs.flatMap(j => jobCleanerIds(j)))];
 
   const { data: profiles = [] } = useQuery({
     queryKey: ['schedule-profiles', cleanerIds],

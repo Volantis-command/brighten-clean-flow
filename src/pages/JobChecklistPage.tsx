@@ -18,6 +18,7 @@ import { triggerJobAutoInvoice } from '@/lib/jobInvoice';
 import { JobCompletionModal } from '@/components/JobCompletionModal';
 import { ReportIssueModal } from '@/components/checklist/ReportIssueModal';
 import { getCurrentPosition } from '@/lib/geo';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 // --------------- Types ---------------
 interface FormData {
@@ -89,9 +90,9 @@ export default function JobChecklistPage() {
 
   // Fetch cleaner names
   const { data: cleanerProfiles } = useQuery({
-    queryKey: ['job-cleaners', job?.cleaner_1_id, job?.cleaner_2_id],
+    queryKey: ['job-cleaners', jobCleanerIds(job).join(',')],
     queryFn: async () => {
-      const ids = [job!.cleaner_1_id, job!.cleaner_2_id].filter(Boolean) as string[];
+      const ids = jobCleanerIds(job);
       if (ids.length === 0) return [];
       const { data } = await supabase.from('profiles').select('id, full_name').in('id', ids);
       return data || [];
@@ -488,7 +489,7 @@ export default function JobChecklistPage() {
       .from('jobs')
       .select('id, scheduled_time, status, properties(property_name, address, suburb)')
       .eq('scheduled_date', today)
-      .or(`cleaner_1_id.eq.${user!.id},cleaner_2_id.eq.${user!.id}`)
+      .or(onJobFilter(user!.id))
       .neq('id', jobId!)
       .neq('status', 'completed')
       .order('scheduled_time', { ascending: true });
@@ -655,6 +656,9 @@ export default function JobChecklistPage() {
         <ReadOnlyField label="Date" value={job.scheduled_date ? format(new Date(job.scheduled_date + 'T00:00:00'), 'EEEE, d MMMM yyyy') : ''} />
         <ReadOnlyField label="Cleaner 1" value={cleaner1Name} />
         <ReadOnlyField label="Cleaner 2" value={cleaner2Name} />
+        {[job.cleaner_3_id, job.cleaner_4_id].map((id, i) => id ? (
+          <ReadOnlyField key={id} label={`Cleaner ${i + 3}`} value={cleanerProfiles?.find((p) => p.id === id)?.full_name || 'Unknown'} />
+        ) : null)}
       </Section>
 
       {/* Key Checks — Only 4 Yes/No fields */}

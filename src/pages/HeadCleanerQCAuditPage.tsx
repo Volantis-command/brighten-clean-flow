@@ -18,6 +18,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { createAdminNotification, createNotification } from '@/lib/notifications';
 import { syncJobAssignment, initialJobStatusForAssignment } from '@/lib/jobAssignment';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 const DEFAULT_ROOMS = [
   'Kitchen',
@@ -56,7 +57,7 @@ export default function HeadCleanerQCAuditPage() {
       const { data } = await supabase
         .from('jobs')
         .select(
-          'id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, property_id, properties(property_name, address, bedrooms, bathrooms)'
+          'id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, property_id, properties(property_name, address, bedrooms, bathrooms)'
         )
         .eq('id', jobId!)
         .maybeSingle();
@@ -216,10 +217,12 @@ export default function HeadCleanerQCAuditPage() {
         const { data: revisit } = await supabase.from('jobs').insert({
           property_id: job.property_id,
           scheduled_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-          status: initialJobStatusForAssignment(job.cleaner_1_id, job.cleaner_2_id),
+          status: initialJobStatusForAssignment(jobCleanerIds(job)),
           notes: `QC REVISIT — failed rooms: ${failedRoomNames}. ${overallNotes ? `Notes: ${overallNotes}` : ''}`,
           cleaner_1_id: job.cleaner_1_id,
           cleaner_2_id: job.cleaner_2_id,
+          cleaner_3_id: job.cleaner_3_id,
+          cleaner_4_id: job.cleaner_4_id,
         } as any).select('id').single();
 
         if (revisit?.id) {
@@ -235,7 +238,7 @@ export default function HeadCleanerQCAuditPage() {
         });
 
         // Notify the assigned cleaners
-        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+        const cleanerIds = jobCleanerIds(job);
         for (const cId of cleanerIds) {
           await createNotification({
             userId: cId,
@@ -264,7 +267,7 @@ export default function HeadCleanerQCAuditPage() {
         toast.success('QC submitted — revisit job created.');
       } else {
         // On pass: notify cleaners with positive feedback
-        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+        const cleanerIds = jobCleanerIds(job);
         for (const cId of cleanerIds) {
           await createNotification({
             userId: cId,

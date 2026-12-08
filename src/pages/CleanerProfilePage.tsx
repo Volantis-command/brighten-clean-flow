@@ -29,6 +29,7 @@ import {
 import { toast } from 'sonner';
 import { DAYS_OF_WEEK } from '@/lib/staffOnboarding';
 import { SOP_DOCUMENTS } from '@/lib/sopLibrary';
+import { onJobFilter } from '@/lib/jobCleaners';
 
 type EditableDetails = {
   phone: string;
@@ -111,7 +112,7 @@ export default function CleanerProfilePage() {
       const { data: jobs } = await supabase
         .from('jobs')
         .select('feedback_score')
-        .or(`cleaner_1_id.eq.${userId},cleaner_2_id.eq.${userId}`)
+        .or(onJobFilter(userId))
         .not('feedback_score', 'is', null);
       const scores = (jobs || []).map((job) => job.feedback_score || 0).filter(Boolean);
       return scores.length ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1) : null;

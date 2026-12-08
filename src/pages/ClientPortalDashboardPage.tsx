@@ -13,6 +13,7 @@ import InvoiceList from '@/components/client-portal/InvoiceList';
 import QuoteHistoryList from '@/components/client-portal/QuoteHistoryList';
 import { Logo } from '@/components/Logo';
 import DeleteAccountButton from '@/components/DeleteAccountButton';
+import { hasNoCleaner, jobCleanerIds } from '@/lib/jobCleaners';
 
 type PortalTab = 'overview' | 'properties' | 'cleans' | 'invoices' | 'quotes';
 
@@ -187,9 +188,9 @@ export default function ClientPortalDashboardPage() {
                       <p className="text-sm text-muted-foreground">
                         {properties.find((p: any) => p.id === job.property_id)?.property_name || properties.find((p: any) => p.id === job.property_id)?.address || ''}
                       </p>
-                      {job.cleaner_1_id && (
+                      {!hasNoCleaner(job) && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          Cleaner: {getCleanerName(job.cleaner_1_id)}
+                          {jobCleanerIds(job).length > 1 ? 'Cleaners' : 'Cleaner'}: {jobCleanerIds(job).map(getCleanerName).filter(Boolean).join(', ')}
                         </p>
                       )}
                     </div>

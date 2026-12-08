@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { CalendarDays, ChevronRight } from 'lucide-react';
+import { onJobFilter } from '@/lib/jobCleaners';
 
 export function TodayJobsWidget() {
   const { user, role } = useAuth();
@@ -24,7 +25,7 @@ export function TodayJobsWidget() {
         .order('scheduled_time', { ascending: true });
 
       if (role === 'cleaner' || role === 'head_cleaner') {
-        query = query.or(`cleaner_1_id.eq.${user!.id},cleaner_2_id.eq.${user!.id}`);
+        query = query.or(onJobFilter(user!.id));
       }
 
       const { data, error } = await query;

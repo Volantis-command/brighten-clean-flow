@@ -14,7 +14,7 @@ import { CalendarIcon, Loader2, User, MapPin, Phone, Mail, Sparkles } from 'luci
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { syncJobAssignment, initialJobStatusForAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, initialJobStatusForAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
 import { createRecurringJobSeries, type RecurringFrequency } from '@/lib/recurringJobHelper';
 import { DURATIONS } from '@/lib/jobDurations';
 
@@ -91,8 +91,9 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
   const [date, setDate] = useState<Date | undefined>();
   const [time, setTime] = useState('09:00');
   const [duration, setDuration] = useState('120');
-  const [cleaner1, setCleaner1] = useState<string>('');
-  const [cleaner2, setCleaner2] = useState<string>('');
+  // Up to four cleaners, in slot order ('' = empty).
+  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const cleaner1 = team[0];
   const [notes, setNotes] = useState('');
   const [frequency, setFrequency] = useState<RecurringFrequency>('one-off');
   const [submitting, setSubmitting] = useState(false);
@@ -133,8 +134,7 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
       setDuration(String(minutes));
     }
 
-    setCleaner1('');
-    setCleaner2('');
+    setTeam(emptyTeam());
     setNotes('');
     setFrequency('one-off');
   }, [open, lead]);
@@ -202,8 +202,7 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
           scheduled_date: scheduledDate,
           scheduled_time: time,
           estimated_duration: parseInt(duration),
-          cleaner_1_id: cleaner1 || null,
-          cleaner_2_id: cleaner2 || null,
+          ...teamSlotsPayload(team),
           notes: notes || null,
           property_id: propertyId,
         } as any).eq('id', existingJobId);
@@ -218,8 +217,7 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
           scheduled_date: scheduledDate,
           scheduled_time: time,
           estimated_duration: parseInt(duration),
-          cleaner_1_id: cleaner1 || null,
-          cleaner_2_id: cleaner2 || null,
+          ...teamSlotsPayload(team),
           notes: notes || null,
           // Use 'scheduled' — the DB trigger converts to the right yellow state.
           // Using 'scheduled' avoids CHECK constraint failures if the migration
@@ -239,7 +237,7 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
         try {
           // forceReaccept=true when we just changed assignment on an existing job
           // so the cleaner re-accepts against the new date / cleaner
-          await syncJobAssignment(jobId, { sendSms: Boolean(cleaner1 || cleaner2), forceReaccept: Boolean(existingJobId) });
+          await syncJobAssignment(jobId, { sendSms: team.some(Boolean), forceReaccept: Boolean(existingJobId) });
         } catch (e: any) {
           toast.warning(`Job saved but cleaner notification failed: ${e.message}`);
         }
@@ -399,36 +397,30 @@ export default function ScheduleFromLeadModal({ open, lead, focusCleaner, onOpen
           </div>
 
           {/* Cleaners — auto-focus if opened in "Assign Cleaner" mode */}
-          <div className="space-y-1">
-            <Label className={cn('text-sm font-semibold', focusCleaner && 'text-primary')}>
-              Cleaner 1 {focusCleaner && '*'}
-            </Label>
-            <Select value={cleaner1 || '__none__'} onValueChange={(v) => setCleaner1(v === '__none__' ? '' : v)}>
-              <SelectTrigger className={cn('rounded-xl', focusCleaner && !cleaner1 && 'ring-2 ring-primary/40')}>
-                <SelectValue placeholder="Select cleaner..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">— Leave unassigned (I'll assign later) —</SelectItem>
-                {(cleaners as any[]).map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.full_name || c.email}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-sm font-semibold">Cleaner 2 (optional)</Label>
-            <Select value={cleaner2 || '__none__'} onValueChange={(v) => setCleaner2(v === '__none__' ? '' : v)}>
-              <SelectTrigger className="rounded-xl"><SelectValue placeholder="None" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">— None —</SelectItem>
-                {(cleaners as any[])
-                  .filter((c: any) => c.id !== cleaner1)
-                  .map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.full_name || c.email}</SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {team.map((id, i) => isTeamSlotVisible(team, i) && (
+            <div key={i} className="space-y-1">
+              {i === 0 ? (
+                <Label className={cn('text-sm font-semibold', focusCleaner && 'text-primary')}>
+                  Cleaner 1 {focusCleaner && '*'}
+                </Label>
+              ) : (
+                <Label className="text-sm font-semibold">Cleaner {i + 1} (optional)</Label>
+              )}
+              <Select value={id || '__none__'} onValueChange={(v) => setTeam((t) => setTeamSlot(t, i, v === '__none__' ? '' : v))}>
+                <SelectTrigger className={cn('rounded-xl', i === 0 && focusCleaner && !cleaner1 && 'ring-2 ring-primary/40')}>
+                  <SelectValue placeholder={i === 0 ? 'Select cleaner...' : 'None'} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">{i === 0 ? "Leave unassigned (I'll assign later)" : 'None'}</SelectItem>
+                  {(cleaners as any[])
+                    .filter((c: any) => !team.some((other, j) => j !== i && other === c.id))
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id}>{c.full_name || c.email}</SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ))}
 
           {/* Notes */}
           <div className="space-y-1">

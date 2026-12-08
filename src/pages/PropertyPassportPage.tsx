@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { Logo } from '@/components/Logo';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function PropertyPassportPage() {
   const { propertyId } = useParams<{ propertyId: string }>();
@@ -26,7 +27,7 @@ export default function PropertyPassportPage() {
       // Job history
       const { data: jobs } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, status, cleaner_1_id, cleaner_notes, feedback_score, duration_minutes')
+        .select('id, scheduled_date, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, cleaner_notes, feedback_score, duration_minutes')
         .eq('property_id', propertyId)
         .in('status', ['completed', 'in_progress'])
         .order('scheduled_date', { ascending: false })
@@ -34,7 +35,7 @@ export default function PropertyPassportPage() {
 
       // Fetch cleaner names
       const cleanerIds = new Set<string>();
-      (jobs || []).forEach((j: any) => { if (j.cleaner_1_id) cleanerIds.add(j.cleaner_1_id); });
+      (jobs || []).forEach((j: any) => { jobCleanerIds(j).forEach((id) => cleanerIds.add(id)); });
       let profileMap: Record<string, string> = {};
       if (cleanerIds.size > 0) {
         const { data: profiles } = await supabase.from('profiles').select('id, full_name').in('id', Array.from(cleanerIds));
@@ -43,7 +44,7 @@ export default function PropertyPassportPage() {
 
       setJobHistory((jobs || []).map((j: any) => ({
         ...j,
-        cleanerName: j.cleaner_1_id ? profileMap[j.cleaner_1_id] || '—' : '—',
+        cleanerName: jobCleanerIds(j).map((id) => profileMap[id] || '—').join(', ') || '—',
       })));
 
       // Photos from most recent jobs

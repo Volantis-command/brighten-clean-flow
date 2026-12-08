@@ -25,6 +25,7 @@ import ScheduleCleanModal from '@/components/client-detail/ScheduleCleanModal';
 import ClientCommsLog from '@/components/client-detail/ClientCommsLog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { deleteClient } from '@/lib/deleteClient';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 /** Strip synthetic prefixes used for pseudo-clients */
 function stripPseudoPrefix(id: string) {
@@ -129,7 +130,7 @@ function useClientJobs(propertyIds: string[], clientName: string | null) {
       if (validPropIds.length > 0) {
         const { data } = await supabase
           .from('jobs')
-          .select('id, scheduled_date, scheduled_time, status, invoice_status, property_id, cleaner_1_id, notes')
+          .select('id, scheduled_date, scheduled_time, status, invoice_status, property_id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes')
           .in('property_id', validPropIds)
           .order('scheduled_date', { ascending: false });
         allJobs = data || [];
@@ -138,7 +139,7 @@ function useClientJobs(propertyIds: string[], clientName: string | null) {
       if (clientName) {
         const { data: nameJobs } = await (supabase
           .from('jobs')
-          .select('id, scheduled_date, scheduled_time, status, invoice_status, property_id, cleaner_1_id, notes') as any)
+          .select('id, scheduled_date, scheduled_time, status, invoice_status, property_id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes') as any)
           .eq('client_name', clientName)
           .order('scheduled_date', { ascending: false });
         const existingIds = new Set(allJobs.map(j => j.id));
@@ -154,7 +155,7 @@ function useClientJobs(propertyIds: string[], clientName: string | null) {
       const propMap: Record<string, string> = {};
       (props || []).forEach(p => { propMap[p.id] = p.property_name; });
 
-      const cleanerIds = [...new Set(allJobs.map(j => j.cleaner_1_id).filter(Boolean))] as string[];
+      const cleanerIds = [...new Set(allJobs.flatMap(j => jobCleanerIds(j)))];
       const { data: cleaners } = cleanerIds.length
         ? await supabase.from('profiles').select('id, full_name').in('id', cleanerIds)
         : { data: [] };
@@ -163,7 +164,7 @@ function useClientJobs(propertyIds: string[], clientName: string | null) {
       return allJobs.map(j => ({
         ...j,
         property_name: propMap[j.property_id || ''] || '',
-        cleaner_name: cleanerMap[j.cleaner_1_id || ''] || '—',
+        cleaner_name: jobCleanerIds(j).map(id => cleanerMap[id]).filter(Boolean).join(', ') || '—',
       }));
     },
     enabled: propertyIds.length > 0 || !!clientName,

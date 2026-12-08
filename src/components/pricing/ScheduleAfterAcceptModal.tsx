@@ -17,7 +17,7 @@ import { CalendarIcon, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { syncJobAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
 
 // Map the legacy time-window enum (set on quotes from the old morning/midday/afternoon
 // picker) to a HH:MM the time input can accept. New quotes save a HH:MM directly.
@@ -57,7 +57,10 @@ export default function ScheduleAfterAcceptModal({
   const [sendSms, setSendSms] = useState(true);
   const [date, setDate] = useState<Date>();
   const [customTime, setCustomTime] = useState('09:00');
-  const [cleanerId, setCleanerId] = useState('');
+  // Up to four cleaners, in slot order ('' = empty).
+  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const cleanerId = team[0];
+  const hasCleaner = team.some(Boolean);
   const [notes, setNotes] = useState('');
   const [phase, setPhase] = useState<'form' | 'confirming' | 'success'>('form');
   const [results, setResults] = useState<StepResult[]>([]);
@@ -81,7 +84,7 @@ export default function ScheduleAfterAcceptModal({
       setSendSms(true);
       setDate(undefined);
       setCustomTime('09:00');
-      setCleanerId('');
+      setTeam(emptyTeam());
       setNotes('');
       setPhase('form');
       setResults([]);
@@ -184,7 +187,7 @@ export default function ScheduleAfterAcceptModal({
           client_name: clientName || null,
           notes: jobNotes || null,
           source: 'quote_accepted',
-          cleaner_1_id: cleanerId || null,
+          ...teamSlotsPayload(team),
           estimated_duration: Math.round(estimatedHours * 60),
           price_inc_gst: priceIncGst,
         },
@@ -209,7 +212,7 @@ export default function ScheduleAfterAcceptModal({
     }
 
     // 5. Cleaner assignment sync — creates acceptance row, sends alert + SMS
-    if (jobId && cleanerId) {
+    if (jobId && hasCleaner) {
       try {
         await syncJobAssignment(jobId, { sendSms: true });
         stepResults.push({ step: 'Cleaner assigned + notified via SMS', ok: true });
@@ -323,12 +326,12 @@ export default function ScheduleAfterAcceptModal({
               {/* Cleaner */}
               <div className="space-y-1">
                 <Label className="text-xs text-gray-400">Assign Cleaner</Label>
-                <Select value={cleanerId} onValueChange={setCleanerId}>
+                <Select value={cleanerId} onValueChange={(v) => setTeam((t) => setTeamSlot(t, 0, v))}>
                   <SelectTrigger className="bg-[#0A0F0E] border-[#1a2e2a]">
                     <SelectValue placeholder="Select cleaner..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {(cleaners as any[]).map((c) => (
+                    {(cleaners as any[]).filter((c) => !team.slice(1).includes(c.id)).map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         {c.full_name || c.email}
                       </SelectItem>
@@ -336,6 +339,24 @@ export default function ScheduleAfterAcceptModal({
                   </SelectContent>
                 </Select>
               </div>
+              {team.map((id, i) => i > 0 && isTeamSlotVisible(team, i) && (
+                <div key={i} className="space-y-1">
+                  <Label className="text-xs text-gray-400">Cleaner {i + 1} (optional)</Label>
+                  <Select value={id || '__none__'} onValueChange={(v) => setTeam((t) => setTeamSlot(t, i, v === '__none__' ? '' : v))}>
+                    <SelectTrigger className="bg-[#0A0F0E] border-[#1a2e2a]">
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None</SelectItem>
+                      {(cleaners as any[]).filter((c) => !team.some((other, j) => j !== i && other === c.id)).map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.full_name || c.email}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
 
               {/* Notes */}
               <div className="space-y-1">
@@ -355,7 +376,7 @@ export default function ScheduleAfterAcceptModal({
               <ul className="text-sm text-gray-400 space-y-1">
                 <li>✅ Quote status → accepted</li>
                 <li>✅ Job created in schedule</li>
-                {cleanerId && <li>✅ Cleaner assigned + notified via SMS</li>}
+                {hasCleaner && <li>✅ Cleaner assigned + notified via SMS</li>}
                 {sendSms && <li>✅ Client confirmation SMS sent</li>}
                 <li>✅ Xero invoice queued (fires when Xero reconnected)</li>
                 <li>✅ Google Calendar event created</li>

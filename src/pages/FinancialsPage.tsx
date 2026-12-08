@@ -6,6 +6,7 @@ import {
   format, startOfWeek, endOfWeek, startOfMonth, endOfMonth,
   addWeeks, subWeeks, addMonths, subMonths, differenceInMinutes, subDays } from 'date-fns';
 import { AlertTriangle, Loader2 } from 'lucide-react';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 /** A clean under this is a typo, not a price. Caught a 10 cent invoice. */
 const SUSPICIOUS_UNDER = 20;
@@ -90,7 +91,7 @@ function entryHours(e: any): number {
 }
 
 function cleanerIds(job: any): string[] {
-  return [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+  return jobCleanerIds(job);
 }
 
 /** { hours, clocked } — clocked false means this is still the booked estimate. */
@@ -853,7 +854,7 @@ function useInsights() {
     queryFn: async (): Promise<Insights> => {
       const { data, error } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, status, price_ex_gst, estimated_duration, frequency, service_type, service_type_inferred, cleaner_1_id, cleaner_2_id, clock_on, clock_off, clock_off_at, properties(property_name, client_type, no_charge, status)')
+        .select('id, scheduled_date, status, price_ex_gst, estimated_duration, frequency, service_type, service_type_inferred, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, clock_on, clock_off, clock_off_at, properties(property_name, client_type, no_charge, status)')
         .gte('scheduled_date', from)
         .not('status', 'in', `(${DEAD_JOB_STATUSES.join(',')})`);
       if (error) throw error;
@@ -1025,7 +1026,7 @@ export default function FinancialsPage() {
         await Promise.all([
           supabase
             .from('jobs')
-            .select('id, scheduled_date, status, price_ex_gst, price_inc_gst, linked_quote_id, estimated_duration, cleaner_1_id, cleaner_2_id, closed_off_at, invoice_status, properties(property_name, default_price, price_includes_gst, price_turnover, no_charge)')
+            .select('id, scheduled_date, status, price_ex_gst, price_inc_gst, linked_quote_id, estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, closed_off_at, invoice_status, properties(property_name, default_price, price_includes_gst, price_turnover, no_charge)')
             .gte('scheduled_date', rangeFrom)
             .lte('scheduled_date', rangeTo)
             .not('status', 'in', `(${DEAD_JOB_STATUSES.join(',')})`),

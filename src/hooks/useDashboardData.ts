@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addDays, subMonths } from 'date-fns';
+import { CLEANER_SLOTS, isOnJob, jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 export function useDashboardData() {
   const { user, role } = useAuth();
@@ -24,7 +25,7 @@ export function useDashboardData() {
         .eq('scheduled_date', today)
         .order('scheduled_time', { ascending: true });
       if (!isAdmin && user) {
-        query = query.or(`cleaner_1_id.eq.${user.id},cleaner_2_id.eq.${user.id}`);
+        query = query.or(onJobFilter(user.id));
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -47,7 +48,7 @@ export function useDashboardData() {
         .order('scheduled_date', { ascending: true })
         .order('scheduled_time', { ascending: true });
       if (!isAdmin) {
-        query = query.or(`cleaner_1_id.eq.${user.id},cleaner_2_id.eq.${user.id}`);
+        query = query.or(onJobFilter(user.id));
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -58,7 +59,7 @@ export function useDashboardData() {
 
   // ── Cleaner profiles ──
   const allJobCleanerIds = [...new Set(
-    [...jobs, ...upcomingJobs].flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id]).filter(Boolean)
+    [...jobs, ...upcomingJobs].flatMap((j: any) => jobCleanerIds(j))
   )];
   const { data: cleanerProfiles = [] } = useQuery({
     queryKey: ['cleaner-profiles', allJobCleanerIds.sort().join(',')],
@@ -107,7 +108,7 @@ export function useDashboardData() {
     queryFn: async () => {
       const { data } = await supabase
         .from('jobs')
-        .select('id, status, price_ex_gst, cleaner_1_id, cleaner_2_id, clock_on, clock_off')
+        .select('id, status, price_ex_gst, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, clock_on, clock_off')
         .gte('scheduled_date', weekStart)
         .lte('scheduled_date', weekEnd);
       return data || [];
@@ -133,7 +134,7 @@ export function useDashboardData() {
 
   // ── Active cleaners this week (cleaners with jobs this week) ──
   const activeCleanersThisWeek = new Set(
-    weekJobs.flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id].filter(Boolean))
+    weekJobs.flatMap((j: any) => jobCleanerIds(j))
   ).size;
 
   // ── Low ratings last 7 days ──
@@ -176,6 +177,9 @@ export function useDashboardData() {
         .select('id, scheduled_date, properties(property_name)')
         .gte('scheduled_date', today)
         .is('cleaner_1_id', null)
+        .is('cleaner_2_id', null)
+        .is('cleaner_3_id', null)
+        .is('cleaner_4_id', null)
         .in('status', ['scheduled', 'pending']);
       return data || [];
     },
@@ -291,9 +295,7 @@ export function useDashboardData() {
   weekFeedback.forEach((f: any) => { feedbackByJob[f.job_id] = f.score; });
 
   const teamPerformance = allCleanerData.map((cleaner: any) => {
-    const cleanerWeekJobs = weekJobs.filter((j: any) =>
-      j.cleaner_1_id === cleaner.id || j.cleaner_2_id === cleaner.id
-    );
+    const cleanerWeekJobs = weekJobs.filter((j: any) => isOnJob(j, cleaner.id));
     const jobCount = cleanerWeekJobs.length;
     const scores = cleanerWeekJobs
       .map((j: any) => feedbackByJob[j.id])
@@ -363,7 +365,11 @@ export function useDashboardData() {
     scheduledTime: job.scheduled_time ? job.scheduled_time.slice(0, 5) : null,
     status: job.status,
     cleaner1Name: job.cleaner_1_id ? cleanerNameMap[job.cleaner_1_id] || null : null,
-    cleaner2Name: job.cleaner_2_id ? cleanerNameMap[job.cleaner_2_id] || null : null,
+    // Everyone after the lead (slots 2 to 4). JobCard joins this onto cleaner1Name.
+    cleaner2Name: CLEANER_SLOTS.slice(1)
+      .map((slot) => job[slot] ? cleanerNameMap[job[slot]] || null : null)
+      .filter(Boolean)
+      .join(', ') || null,
     isRecurring: !!job.series_id,
     feedbackScore: job.feedback_score,
   }));

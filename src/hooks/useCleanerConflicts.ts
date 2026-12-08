@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { FREED_STATUS, type CleanerJob } from '@/lib/cleanerClash';
+import { CLEANER_COLUMNS, isOnJob, jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 // ⚠️ These queries ask "is this cleaner already working?" and they ask it with
 // a DENYLIST, .neq('status', 'cancelled'), on purpose.
@@ -38,7 +39,7 @@ export function useCleanerConflicts(cleanerId: string | undefined, date: Date | 
         .from('jobs')
         .select('id, scheduled_time, estimated_duration, properties(property_name)')
         .eq('scheduled_date', dateStr)
-        .or(`cleaner_1_id.eq.${cleanerId},cleaner_2_id.eq.${cleanerId}`)
+        .or(onJobFilter(cleanerId))
         .neq('status', FREED_STATUS);
       return (data || []).map((j: any) => ({
         id: j.id,
@@ -101,7 +102,7 @@ export function useAllCleanerLeave(date: Date | undefined) {
       if (!dateStr) return {};
       const { data } = await supabase
         .from('jobs')
-        .select('cleaner_1_id, cleaner_2_id, scheduled_time, estimated_duration, properties(property_name)')
+        .select(`${CLEANER_COLUMNS}, scheduled_time, estimated_duration, properties(property_name)`)
         .eq('scheduled_date', dateStr)
         .neq('status', FREED_STATUS);
       const map: Record<string, CleanerJob[]> = {};
@@ -111,14 +112,10 @@ export function useAllCleanerLeave(date: Date | undefined) {
           time: j.scheduled_time?.slice(0, 5) || null,
           durationMin: j.estimated_duration ?? null,
         };
-        if (j.cleaner_1_id) {
-          if (!map[j.cleaner_1_id]) map[j.cleaner_1_id] = [];
-          map[j.cleaner_1_id].push(entry);
-        }
-        if (j.cleaner_2_id) {
-          if (!map[j.cleaner_2_id]) map[j.cleaner_2_id] = [];
-          map[j.cleaner_2_id].push(entry);
-        }
+        jobCleanerIds(j).forEach((cid) => {
+          if (!map[cid]) map[cid] = [];
+          map[cid].push(entry);
+        });
       });
       return map;
     },
@@ -224,7 +221,7 @@ export function useLeaveConflictAlerts() {
       // Get upcoming jobs
       const { data: jobs } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, cleaner_1_id, cleaner_2_id, properties(property_name)')
+        .select(`id, scheduled_date, ${CLEANER_COLUMNS}, properties(property_name)`)
         .gte('scheduled_date', today)
         .lte('scheduled_date', weekAhead)
         .in('status', ['scheduled']);
@@ -250,7 +247,7 @@ export function useLeaveConflictAlerts() {
       jobs.forEach((j: any) => {
         leaves!.forEach((l: any) => {
           if (j.scheduled_date >= l.start_date && j.scheduled_date <= l.end_date) {
-            if (j.cleaner_1_id === l.user_id || j.cleaner_2_id === l.user_id) {
+            if (isOnJob(j, l.user_id)) {
               alerts.push({
                 jobId: j.id,
                 cleanerName: nameMap[l.user_id] || 'Unknown',

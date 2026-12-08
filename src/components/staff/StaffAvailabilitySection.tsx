@@ -11,6 +11,7 @@ import { Calendar, Trash2, Plus, Check } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { onJobFilter } from '@/lib/jobCleaners';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const DAY_LABELS: Record<string, string> = {
@@ -313,7 +314,7 @@ function ConflictBadge({ staffId }: { staffId: string }) {
       const { data } = await supabase
         .from('jobs')
         .select('scheduled_date')
-        .or(`cleaner_1_id.eq.${staffId},cleaner_2_id.eq.${staffId}`)
+        .or(onJobFilter(staffId))
         .gte('scheduled_date', monthStart)
         .lte('scheduled_date', monthEnd)
         .neq('status', 'cancelled'); // allowlist went stale: see lib/cleanerClash.ts

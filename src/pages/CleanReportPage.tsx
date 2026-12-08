@@ -6,6 +6,7 @@ import { CheckCircle2, Minus, X, Printer, AlertTriangle, ArrowLeft } from "lucid
 import { Logo } from '@/components/Logo';
 import { buildChecklist } from '@/lib/cleanChecklist';
 import ClientFeedbackForm from '@/components/client-feedback/ClientFeedbackForm';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 // The guided flow stores each answer's wording alongside it, but cleans done
 // before that change only have the item key. Harvest the real question text
@@ -73,7 +74,7 @@ export default function CleanReportPage() {
       if (!job) { setNotFound(true); setLoading(false); return; }
 
       const property = (job as any).properties;
-      const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+      const cleanerIds = jobCleanerIds(job);
       const { data: cleaners } = cleanerIds.length
         ? await supabase.from("profiles").select("full_name").in("id", cleanerIds)
         : { data: [] };
@@ -176,7 +177,10 @@ export default function CleanReportPage() {
       ? format(new Date(job.scheduled_date), "EEEE d MMMM")
       : "";
 
-  const cleanerNames = cleaners.map((c: any) => c.full_name).join(" & ") || "—";
+  const cleanerFullNames: string[] = cleaners.map((c: any) => c.full_name);
+  const cleanerNames = (cleanerFullNames.length > 2
+    ? `${cleanerFullNames.slice(0, -1).join(", ")} & ${cleanerFullNames[cleanerFullNames.length - 1]}`
+    : cleanerFullNames.join(" & ")) || "—";
 
   // Checklist grouped by room
   const completionSet = new Set((completions || []).filter((c: any) => c.completed).map((c: any) => c.sop_item_id));

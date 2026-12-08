@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Job not found' }), { status: 404, headers: corsHeaders });
     }
 
-    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
     if (cleanerIds.length === 0) {
       return new Response(JSON.stringify({ error: 'No cleaners assigned' }), { status: 400, headers: corsHeaders });
     }

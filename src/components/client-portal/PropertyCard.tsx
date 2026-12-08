@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CalendarPlus, Star, Wifi, WifiOff, Home, ChevronRight } from 'lucide-react';
+import { jobCleaners, teamLabel } from '@/lib/jobCleaners';
 
 interface PropertyCardProps {
   property: any;
@@ -113,16 +114,15 @@ export default function PropertyCard({
   // dashboard level, the in_progress flag is already in the jobs query
   // payload and refreshes on each portal load.
   const inProgressJob = jobs.find((j: any) => j.status === 'in_progress');
-  const liveCleanerName = inProgressJob?.cleaner_1_id
-    ? cleanerProfiles.find((p: any) => p.id === inProgressJob.cleaner_1_id)?.full_name?.split(' ')[0] || null
-    : null;
-
-  const getCleanerName = (id: string) => {
-    const c = cleanerProfiles.find((p: any) => p.id === id);
-    return c?.full_name?.split(' ')[0] || null;
-  };
-
-  const nextCleanerName = nextScheduledJob?.cleaner_1_id ? getCleanerName(nextScheduledJob.cleaner_1_id) : null;
+  const cleanerNameMap: Record<string, string> = Object.fromEntries(
+    cleanerProfiles.map((p: any) => [p.id, p.full_name || '']),
+  );
+  // Everyone on the clean by first name, "Jess" or "Jess and Mia".
+  const teamOn = (job: any) => jobCleaners(job, cleanerNameMap).filter((c) => cleanerNameMap[c.id]);
+  const liveTeam = teamOn(inProgressJob);
+  const liveCleanerName = liveTeam.length ? teamLabel(liveTeam) : null;
+  const nextTeam = teamOn(nextScheduledJob);
+  const nextCleanerName = nextTeam.length ? teamLabel(nextTeam) : null;
 
   const ratingAvg = avgStars(feedbackScores);
   const sync = getSyncStatus(property);
@@ -164,7 +164,7 @@ export default function PropertyCard({
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
             </span>
             <span className="text-xs font-bold text-amber-700 dark:text-amber-200">
-              {liveCleanerName ? `${liveCleanerName} is cleaning now` : 'Cleaning in progress'}
+              {liveCleanerName ? `${liveCleanerName} ${liveTeam.length > 1 ? 'are' : 'is'} cleaning now` : 'Cleaning in progress'}
             </span>
           </div>
         )}
@@ -214,7 +214,7 @@ export default function PropertyCard({
                 : '—'}
             </p>
             {nextCleanerName && (
-              <p className="text-xs text-muted-foreground mt-0.5">Your cleaner: {nextCleanerName}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Your {nextTeam.length > 1 ? 'cleaners' : 'cleaner'}: {nextCleanerName}</p>
             )}
           </div>
           <div>

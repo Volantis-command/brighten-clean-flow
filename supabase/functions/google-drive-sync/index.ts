@@ -246,13 +246,18 @@ function buildJobFormHtml(job: any, property: any, formData: any, cleanerNames: 
   formData = formData || {};
   const c1 = cleanerNames[job.cleaner_1_id] || "Unassigned";
   const c2 = cleanerNames[job.cleaner_2_id] || "None";
+  // Cleaners 3 and 4 only appear when the job has them, so 1 and 2 cleaner
+  // forms read exactly as before.
+  const extraCleaners = [job.cleaner_3_id, job.cleaner_4_id]
+    .map((id: string | null, i: number) => (id ? ` | <strong>Cleaner ${i + 3}:</strong> ${cleanerNames[id] || "Unknown"}` : ""))
+    .join("");
 
   const yesNo = (v: string) => (v === "yes" ? "✅ Yes" : v === "no" ? "❌ No" : "—");
 
   let html = `<h1>Brightly Clean Form</h1>
 <h2>${property.property_name}</h2>
 <p><strong>Date:</strong> ${job.scheduled_date} | <strong>Time:</strong> ${job.scheduled_time || "N/A"}</p>
-<p><strong>Cleaner 1:</strong> ${c1} | <strong>Cleaner 2:</strong> ${c2}</p>
+<p><strong>Cleaner 1:</strong> ${c1} | <strong>Cleaner 2:</strong> ${c2}${extraCleaners}</p>
 <hr/>
 <h3>1. Arrival</h3>
 <table border="1" cellpadding="6" cellspacing="0">
@@ -496,7 +501,7 @@ Deno.serve(async (req) => {
       const propertyName = property?.property_name || "Unknown";
 
       // Fetch cleaner names
-      const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+      const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
       const { data: profiles } = await adminClient
         .from("profiles")
         .select("id, full_name")

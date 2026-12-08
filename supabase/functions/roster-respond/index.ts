@@ -59,13 +59,14 @@ Deno.serve(async (req) => {
   // them to touch a job. Only someone actually ON this job may answer for it,
   // so a forwarded link cannot be used to decline somebody else's work.
   const { data: job } = await sb.from('jobs')
-    .select('id, status, scheduled_date, scheduled_time, cleaner_1_id, cleaner_2_id, properties:property_id(property_name)')
+    .select('id, status, scheduled_date, scheduled_time, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties:property_id(property_name)')
     .eq('id', jobId).maybeSingle();
   if (!job) return json({ error: 'Unknown job' }, 404);
 
-  const isCleaner1 = String(job.cleaner_1_id ?? '') === cleanerId;
-  const isCleaner2 = String(job.cleaner_2_id ?? '') === cleanerId;
-  if (!isCleaner1 && !isCleaner2) return json({ error: 'That job is not yours' }, 403);
+  // Up to four cleaners per job. Find the slot this person holds, if any.
+  const slots = ['cleaner_1_id', 'cleaner_2_id', 'cleaner_3_id', 'cleaner_4_id'] as const;
+  const mySlot = slots.find((k) => String(job[k] ?? '') === cleanerId);
+  if (!mySlot) return json({ error: 'That job is not yours' }, 403);
 
   if (job.status === 'completed' || job.status === 'cancelled') {
     return json({ error: `That clean is already ${job.status}` }, 409);
@@ -103,13 +104,13 @@ Deno.serve(async (req) => {
   // else. Without this the schedule still shows them on it and the job never
   // reappears as needing a cleaner.
   if (answer !== 'accept') {
-    const patch: Record<string, unknown> = isCleaner1 ? { cleaner_1_id: null } : { cleaner_2_id: null };
-    const othersLeft = isCleaner1 ? job.cleaner_2_id : job.cleaner_1_id;
+    const patch: Record<string, unknown> = { [mySlot]: null };
+    const othersLeft = slots.some((k) => k !== mySlot && job[k]);
     if (!othersLeft) patch.status = 'pending_cleaner';
     await sb.from('jobs').update(patch).eq('id', jobId);
   } else {
     // Everyone on the job has now said yes: it is really booked.
-    const team = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean).map(String);
+    const team = slots.map((k) => job[k]).filter(Boolean).map(String);
     const { data: all } = await sb.from('job_acceptances')
       .select('cleaner_id, acceptance_status').eq('job_id', jobId);
     const accepted = new Set((all ?? [])
@@ -133,8 +134,8 @@ Deno.serve(async (req) => {
     // on a two-cleaner job where the other person was still on it, which makes
     // every alert less believable and sends BJ chasing cover he already has.
     const { data: after } = await sb.from('jobs')
-      .select('cleaner_1_id, cleaner_2_id').eq('id', jobId).maybeSingle();
-    const leftIds = [after?.cleaner_1_id, after?.cleaner_2_id].filter(Boolean).map(String);
+      .select('cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id').eq('id', jobId).maybeSingle();
+    const leftIds = [after?.cleaner_1_id, after?.cleaner_2_id, after?.cleaner_3_id, after?.cleaner_4_id].filter(Boolean).map(String);
     let coverage = 'Nobody on it now.';
     if (leftIds.length) {
       const { data: stillOn } = await sb.from('profiles').select('full_name').in('id', leftIds);

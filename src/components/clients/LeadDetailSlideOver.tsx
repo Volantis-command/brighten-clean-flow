@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { OPEN_STAGES, stageDef, type LeadStage } from '@/lib/leadPipeline';
 import MessageThread from '@/components/messaging/MessageThread';
 import BookLeadDialog from '@/components/clients/BookLeadDialog';
+import { hasNoCleaner } from '@/lib/jobCleaners';
 
 interface Props {
   lead: any;
@@ -93,7 +94,7 @@ export default function LeadDetailSlideOver({ lead, open, onClose, onMoveStage }
       if (!leadFullName) return null;
       const { data } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, scheduled_time, status, cleaner_1_id')
+        .select('id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id')
         .eq('client_name', leadFullName)
         .neq('status', 'cancelled')
         .order('scheduled_date', { ascending: false })
@@ -235,7 +236,7 @@ export default function LeadDetailSlideOver({ lead, open, onClose, onMoveStage }
             <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Your move</p>
             <p className="text-sm font-semibold text-foreground mt-0.5">
               → {scheduledJob
-                ? (scheduledJob.cleaner_1_id ? 'Nothing — this one\'s scheduled and covered.' : 'Assign a cleaner to the scheduled clean.')
+                ? (!hasNoCleaner(scheduledJob) ? 'Nothing — this one\'s scheduled and covered.' : 'Assign a cleaner to the scheduled clean.')
                 : s.action}
             </p>
           </div>
@@ -256,7 +257,7 @@ export default function LeadDetailSlideOver({ lead, open, onClose, onMoveStage }
               {scheduledJob.scheduled_time ? ` · ${String(scheduledJob.scheduled_time).slice(0, 5)}` : ''}
             </p>
             <p className="text-xs mt-1 text-muted-foreground">
-              {scheduledJob.cleaner_1_id
+              {!hasNoCleaner(scheduledJob)
                 ? 'Cleaner assigned. Tap to view in Schedule.'
                 : '⚠️ No cleaner assigned yet — tap to open Schedule and assign one.'}
             </p>

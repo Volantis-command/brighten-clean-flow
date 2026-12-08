@@ -18,6 +18,7 @@ import { markAcceptedByAdmin } from '@/lib/acceptanceOverride';
 import { sendJobSms } from '@/lib/sendJobSms';
 import { createRecurringJobSeries, type RecurringFrequency } from '@/lib/recurringJobHelper';
 import JobShadowSection from '@/components/schedule/JobShadowSection';
+import { CLEANER_SLOTS, jobCleanerIds, type CleanerSlot } from '@/lib/jobCleaners';
 
 interface JobDetailSlideOverProps {
   job: ScheduleJob | null;
@@ -114,28 +115,43 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
     /unavailable on the scheduled date|override is required/i.test(message || '');
 
   const handleCleanerChange = async (
-    slot: 'cleaner_1_id' | 'cleaner_2_id',
+    slot: CleanerSlot,
     value: string,
     override = false,
   ) => {
+    const newId = value === '__none__' ? null : value;
+
+    // Put the pick in its slot, then close up any gap so the team always sits
+    // in slots 1, 2, 3... in order. Only the slots that actually moved are sent.
+    const current = CLEANER_SLOTS.map((s) => (job as any)[s] ?? null) as (string | null)[];
+    const picked = current.map((id, i) => (CLEANER_SLOTS[i] === slot ? newId : id));
+    const team = jobCleanerIds(Object.fromEntries(CLEANER_SLOTS.map((s, i) => [s, picked[i]])));
+    const patch: Record<string, any> = {};
+    CLEANER_SLOTS.forEach((s, i) => {
+      const next = team[i] ?? null;
+      if (next !== current[i]) patch[s] = next;
+    });
+    if (Object.keys(patch).length === 0) return;
+
     setAssigningCleaner(true);
     try {
-      const newId = value === '__none__' ? null : value;
-
-      // A second cleaner halves the time on site: the same work, two people
-      // doing it. Taking them off puts it back. The duration is still yours to
+      // Another cleaner shares the time on site: the same work, more people
+      // doing it. Taking one off puts it back. The duration is still yours to
       // change afterwards, and the undo on the toast puts it straight back.
-      const patch: Record<string, any> = { [slot]: newId };
+      // Only an optional slot (2 to 4) moves the time, as it always has.
       const mins = Number(job.estimated_duration) || 0;
-      const hadSecond = !!job.cleaner_2_id;
+      const before = jobCleanerIds(job).length;
+      const after = team.length;
       let timeNote = '';
-      if (slot === 'cleaner_2_id' && mins > 0) {
-        if (newId && !hadSecond) {
-          patch.estimated_duration = Math.max(30, Math.round((mins / 2) / 15) * 15);
-          timeNote = ` Time on site halved to ${patch.estimated_duration / 60} hrs.`;
-        } else if (!newId && hadSecond) {
+      if (slot !== 'cleaner_1_id' && mins > 0 && before > 0 && after > 0 && before !== after) {
+        if (before === 2 && after === 1) {
           patch.estimated_duration = Math.round((mins * 2) / 15) * 15;
           timeNote = ` Time on site back to ${patch.estimated_duration / 60} hrs.`;
+        } else {
+          patch.estimated_duration = Math.max(30, Math.round((mins * before / after) / 15) * 15);
+          timeNote = before === 1 && after === 2
+            ? ` Time on site halved to ${patch.estimated_duration / 60} hrs.`
+            : ` Time on site now ${patch.estimated_duration / 60} hrs for ${after} cleaners.`;
         }
       }
 
@@ -220,10 +236,14 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   };
 
   const sc = getStatusColor(job.status);
-  const cleaners = [
-    job.cleaner_1_id ? { id: job.cleaner_1_id, name: nameMap[job.cleaner_1_id] || 'Unknown' } : null,
-    job.cleaner_2_id ? { id: job.cleaner_2_id, name: nameMap[job.cleaner_2_id] || 'Unknown' } : null,
-  ].filter(Boolean) as { id: string; name: string }[];
+  const cleaners = jobCleanerIds(job).map((id) => ({ id, name: nameMap[id] || 'Unknown' }));
+
+  // Cleaner 1 is always shown. Each optional slot shows once the one before it
+  // is filled (or if it already holds someone), up to four.
+  const slotValue = (s: CleanerSlot): string | null => (job as any)[s] ?? null;
+  const visibleSlots = CLEANER_SLOTS.filter((s, i) => i === 0 || !!slotValue(s) || !!slotValue(CLEANER_SLOTS[i - 1]));
+  const takenElsewhere = (s: CleanerSlot) =>
+    new Set(CLEANER_SLOTS.filter((o) => o !== s).map(slotValue).filter(Boolean) as string[]);
 
   const handleFrequencyChange = async (newFreq: RecurringFrequency) => {
     if (newFreq === (job.frequency || 'one-off')) return;
@@ -675,51 +695,37 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
 
             {/* Assign / change cleaner dropdowns */}
             <div className="grid grid-cols-1 gap-2 pt-1">
-              <div>
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">Cleaner 1</label>
-                <Select
-                  value={job.cleaner_1_id || '__none__'}
-                  onValueChange={(v) => handleCleanerChange('cleaner_1_id', v)}
-                  disabled={assigningCleaner}
-                >
-                  <SelectTrigger className="w-full h-10 mt-0.5">
-                    <SelectValue placeholder="Assign cleaner..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">— Unassigned —</SelectItem>
-                    {(cleanersList as any[]).map((c: any) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {(c.full_name || c.email)}
-                        <span className="text-muted-foreground">{availabilityNote(c.id)}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">Cleaner 2 (optional)</label>
-                <Select
-                  value={job.cleaner_2_id || '__none__'}
-                  onValueChange={(v) => handleCleanerChange('cleaner_2_id', v)}
-                  disabled={assigningCleaner}
-                >
-                  <SelectTrigger className="w-full h-10 mt-0.5">
-                    <SelectValue placeholder="None" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">— None —</SelectItem>
-                    {(cleanersList as any[])
-                      .filter((c: any) => c.id !== job.cleaner_1_id)
-                      .map((c: any) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {(c.full_name || c.email)}
-                          <span className="text-muted-foreground">{availabilityNote(c.id)}</span>
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <p className="text-[10px] text-muted-foreground">Changing cleaners sends a fresh acceptance offer via SMS.</p>
+              {visibleSlots.map((s, i) => {
+                const taken = takenElsewhere(s);
+                return (
+                  <div key={s}>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
+                      {i === 0 ? 'Cleaner 1' : `Cleaner ${i + 1} (optional)`}
+                    </label>
+                    <Select
+                      value={slotValue(s) || '__none__'}
+                      onValueChange={(v) => handleCleanerChange(s, v)}
+                      disabled={assigningCleaner}
+                    >
+                      <SelectTrigger className="w-full h-10 mt-0.5">
+                        <SelectValue placeholder={i === 0 ? 'Assign cleaner...' : 'None'} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">{i === 0 ? 'Unassigned' : 'None'}</SelectItem>
+                        {(cleanersList as any[])
+                          .filter((c: any) => !taken.has(c.id))
+                          .map((c: any) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {(c.full_name || c.email)}
+                              <span className="text-muted-foreground">{availabilityNote(c.id)}</span>
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+              <p className="text-[10px] text-muted-foreground">New cleaners accept the job on their roster link. Texts are switched off.</p>
             </div>
           </div>
 
@@ -730,6 +736,8 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
               status: job.status,
               cleaner_1_id: job.cleaner_1_id ?? null,
               cleaner_2_id: job.cleaner_2_id ?? null,
+              cleaner_3_id: job.cleaner_3_id ?? null,
+              cleaner_4_id: job.cleaner_4_id ?? null,
             }}
           />
 

@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
     const prop = (job as any).properties;
 
     // Fetch cleaners
-    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
     const { data: cleaners } = cleanerIds.length ? await admin.from("profiles").select("full_name").in("id", cleanerIds) : { data: [] };
 
     // Fetch photos — job_photos is what cleaners actually upload to.

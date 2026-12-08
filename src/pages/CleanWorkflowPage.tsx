@@ -37,6 +37,7 @@ import { needsPhotoReport } from '@/lib/cleanType';
 import { isAirbnbProperty } from '@/lib/propertyRooms';
 import { sendJobSms } from '@/lib/sendJobSms';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 type View =
   | 'pre_clock_on'   // Clock On button + property info
@@ -92,7 +93,7 @@ export default function CleanWorkflowPage() {
   });
 
   // Fetch assigned cleaner profiles
-  const cleanerIds = [job?.cleaner_1_id, job?.cleaner_2_id].filter(Boolean) as string[];
+  const cleanerIds = jobCleanerIds(job);
   const { data: profiles = [] } = useQuery({
     queryKey: ['clean-workflow-profiles', cleanerIds.join(',')],
     enabled: cleanerIds.length > 0,

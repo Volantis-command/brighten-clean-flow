@@ -21,7 +21,7 @@ import { syncToDrive } from '@/lib/driveSync';
 import { RecurringJobSection, defaultRecurringConfig, RecurringConfig, getIntervalWeeks } from '@/components/schedule/RecurringJobSection';
 import { generateRecurringDates } from '@/lib/recurringJobs';
 import { CleanerConflictWarning } from '@/components/schedule/CleanerConflictWarning';
-import { syncJobAssignment, initialJobStatusForAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, initialJobStatusForAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
 import { useAuth } from '@/contexts/AuthContext';
 import { DURATIONS } from '@/lib/jobDurations';
 import { JOB_CLEAN_TYPES, defaultCleanType } from '@/lib/serviceTypes';
@@ -68,8 +68,10 @@ export default function AddJobPage() {
   // is a house clean. Reselecting the property re-suggests; typing over it
   // afterwards is respected.
   const [cleanTypeTouched, setCleanTypeTouched] = useState(false);
-  const [cleaner1, setCleaner1] = useState('');
-  const [cleaner2, setCleaner2] = useState('');
+  // Up to four cleaners, in slot order ('' = empty). Slot 1 is required.
+  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const cleaner1 = team[0];
+  const cleaner2 = team[1];
   const [notes, setNotes] = useState('');
   const [sofaBed, setSofaBed] = useState('na');
   const [specialInstructions, setSpecialInstructions] = useState('');
@@ -135,35 +137,33 @@ export default function AddJobPage() {
   // day is normal; two at once is not.
   const jobMinutes = Number(duration) || DEFAULT_JOB_MINUTES;
 
-  // Conflict state for selected cleaners
-  const cleaner1Name = cleaners.find((c: any) => c.id === cleaner1)?.full_name || 'Cleaner';
-  const cleaner1OnLeave = !!leaveMap[cleaner1];
-  const cleaner1Unavailable = !!unavailableMap[cleaner1];
-  const cleaner1Conflicts = conflictMap[cleaner1] || [];
-  const cleaner1Clashes = findClashes(cleaner1Conflicts, time, jobMinutes);
-  const cleaner1HasIssue = cleaner1 && (cleaner1Unavailable || cleaner1OnLeave || cleaner1Conflicts.length > 0);
+  // Conflict state for each selected cleaner, one entry per slot.
+  const slotChecks = team.map((id) => {
+    const onLeave = id ? !!leaveMap[id] : false;
+    const unavailable = id ? !!unavailableMap[id] : false;
+    const conflicts = id ? (conflictMap[id] || []) : [];
+    const clashes = findClashes(conflicts, time, jobMinutes);
+    const hasIssue = !!id && (unavailable || onLeave || conflicts.length > 0);
+    const name = cleaners.find((c: any) => c.id === id)?.full_name || 'Cleaner';
+    return { id, onLeave, unavailable, conflicts, clashes, hasIssue, name };
+  });
 
-  const cleaner2Name = cleaners.find((c: any) => c.id === cleaner2)?.full_name || 'Cleaner';
-  const cleaner2OnLeave = cleaner2 ? !!leaveMap[cleaner2] : false;
-  const cleaner2Unavailable = cleaner2 ? !!unavailableMap[cleaner2] : false;
-  const cleaner2Conflicts = cleaner2 ? (conflictMap[cleaner2] || []) : [];
-  const cleaner2Clashes = findClashes(cleaner2Conflicts, time, jobMinutes);
-  const cleaner2HasIssue = cleaner2 && (cleaner2Unavailable || cleaner2OnLeave || cleaner2Conflicts.length > 0);
-
-  const hasUnavailableCleaner = Boolean((cleaner1 && cleaner1Unavailable) || (cleaner2 && cleaner2Unavailable));
+  const hasUnavailableCleaner = slotChecks.some((s) => s.id && s.unavailable);
 
   // Being booked elsewhere at the same time is a hard block, same as leave.
   // BJ, 5 Nov 2026: "when jess is rostered on a clean, it shouldnt let me
   // roster her on for another one at the same time."
-  const hasClashingCleaner = Boolean(cleaner1Clashes.length || cleaner2Clashes.length);
+  const hasClashingCleaner = slotChecks.some((s) => s.clashes.length > 0);
   const canOverrideAvailability = role === 'admin';
   const blocked = hasUnavailableCleaner || hasClashingCleaner;
   const availabilityOverride = blocked && canOverrideAvailability && conflictAcknowledged;
   const hasHardBlock = blocked && !availabilityOverride;
 
   // Reset conflict acknowledged when cleaner or date changes
-  const handleCleaner1Change = (v: string) => { setCleaner1(v); setConflictAcknowledged(false); };
-  const handleCleaner2Change = (v: string) => { setCleaner2(v === '__none__' ? '' : v); setConflictAcknowledged(false); };
+  const handleCleanerChange = (index: number, v: string) => {
+    setTeam((t) => setTeamSlot(t, index, v === '__none__' ? '' : v));
+    setConflictAcknowledged(false);
+  };
   const handleDateChange = (d: Date | undefined) => { setDate(d); setConflictAcknowledged(false); };
   // Moving the clean can remove the clash entirely, or create a new one, so an
   // acknowledgement of the old overlap must not carry over to a different one.
@@ -196,7 +196,7 @@ export default function AddJobPage() {
     if (!date) { toast.error('Please select a date.'); return; }
     if (!cleaner1) { toast.error('Please assign at least one cleaner.'); return; }
     if (hasHardBlock) {
-      const clash = cleaner1Clashes[0] || cleaner2Clashes[0];
+      const clash = slotChecks.flatMap((s) => s.clashes)[0];
       toast.error(
         clash
           ? `Cannot save. That cleaner is already on ${describeJob(clash)}.`
@@ -204,7 +204,7 @@ export default function AddJobPage() {
       );
       return;
     }
-    const hasAnyConflict = cleaner1HasIssue || cleaner2HasIssue;
+    const hasAnyConflict = slotChecks.some((s) => s.hasIssue);
     if (hasAnyConflict && !conflictAcknowledged) { toast.error('Please acknowledge the conflict warning before saving.'); return; }
 
     setSaving(true);
@@ -227,6 +227,7 @@ export default function AddJobPage() {
         start_date: format(date, 'yyyy-MM-dd'),
         end_date: recurring.endType === 'until' && recurring.endDate ? format(recurring.endDate, 'yyyy-MM-dd') : null,
         property_id: propertyId,
+        // job_series only has two cleaner columns; the jobs carry all four.
         cleaner_1_id: cleaner1,
         cleaner_2_id: cleaner2 || null,
         notes: combinedNotes || null,
@@ -248,11 +249,10 @@ export default function AddJobPage() {
       estimated_duration: parseInt(duration),
       service_type: cleanType,
       service_type_inferred: false,
-      cleaner_1_id: cleaner1,
-      cleaner_2_id: cleaner2 || null,
+      ...teamSlotsPayload(team),
       notes: combinedNotes || null,
       // Born in 'awaiting_cleaner_acceptance' (yellow) — cleaners must accept before it goes green.
-      status: initialJobStatusForAssignment(cleaner1, cleaner2 || null),
+      status: initialJobStatusForAssignment(team),
       price_ex_gst: priceExGst,
       price_inc_gst: priceIncGst,
       series_id: seriesId,
@@ -274,11 +274,10 @@ export default function AddJobPage() {
           scheduled_date: d,
           scheduled_time: time,
           estimated_duration: parseInt(duration),
-          cleaner_1_id: cleaner1,
-          cleaner_2_id: cleaner2 || null,
+          ...teamSlotsPayload(team),
           notes: combinedNotes || null,
           // Each recurring child needs its own acceptance flow; born yellow.
-          status: initialJobStatusForAssignment(cleaner1, cleaner2 || null),
+          status: initialJobStatusForAssignment(team),
           price_ex_gst: priceExGst,
           price_inc_gst: priceIncGst,
           series_id: seriesId,
@@ -471,64 +470,39 @@ export default function AddJobPage() {
 
         {/* Cleaners */}
         <Section title="Assigned Cleaners">
-          <FormField label="Cleaner 1 *">
-            <Select value={cleaner1} onValueChange={handleCleaner1Change}>
-              <SelectTrigger className="h-14 rounded-2xl"><SelectValue placeholder="Select cleaner" /></SelectTrigger>
-              <SelectContent>
-                {cleaners.map((c: any) => (
-                  <SelectItem key={c.id} value={c.id} disabled={isCleanerDisabled(c.id)} className={cn(unavailableMap[c.id] ? 'opacity-40 line-through' : leaveMap[c.id] ? 'opacity-60' : '')}>
-                    {getCleanerLabel(c)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
+          {slotChecks.map((s, i) => isTeamSlotVisible(team, i) && (
+            <div key={i} className="space-y-4">
+              <FormField label={i === 0 ? 'Cleaner 1 *' : `Cleaner ${i + 1} (optional)`}>
+                <Select value={i === 0 ? s.id : (s.id || '__none__')} onValueChange={(v) => handleCleanerChange(i, v)}>
+                  <SelectTrigger className="h-14 rounded-2xl"><SelectValue placeholder="Select cleaner" /></SelectTrigger>
+                  <SelectContent>
+                    {i > 0 && <SelectItem value="__none__">None</SelectItem>}
+                    {cleaners.filter((c: any) => !team.some((id, j) => j !== i && id === c.id)).map((c: any) => (
+                      <SelectItem key={c.id} value={c.id} disabled={isCleanerDisabled(c.id)} className={cn(unavailableMap[c.id] ? 'opacity-40 line-through' : leaveMap[c.id] ? 'opacity-60' : '')}>
+                        {getCleanerLabel(c)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
 
-          {/* Cleaner 1 conflict warning */}
-          {cleaner1HasIssue && !conflictAcknowledged && (
-            <CleanerConflictWarning
-              cleanerName={cleaner1Name}
-              conflicts={cleaner1Conflicts}
-              clashes={cleaner1Clashes}
-              isOnLeave={cleaner1OnLeave}
-              isUnavailable={cleaner1Unavailable}
-              unavailableReason={unavailableReason[cleaner1]}
-              dayName={dayName}
-              canOverrideAvailability={canOverrideAvailability}
-              onConfirm={() => setConflictAcknowledged(true)}
-              onCancel={() => setCleaner1('')}
-            />
-          )}
-
-          <FormField label="Cleaner 2">
-            <Select value={cleaner2 || '__none__'} onValueChange={handleCleaner2Change}>
-              <SelectTrigger className="h-14 rounded-2xl"><SelectValue placeholder="Select cleaner" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">None</SelectItem>
-                {cleaners.filter((c: any) => c.id !== cleaner1).map((c: any) => (
-                  <SelectItem key={c.id} value={c.id} disabled={isCleanerDisabled(c.id)} className={cn(unavailableMap[c.id] ? 'opacity-40 line-through' : leaveMap[c.id] ? 'opacity-60' : '')}>
-                    {getCleanerLabel(c)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-
-          {/* Cleaner 2 conflict warning */}
-          {cleaner2HasIssue && !conflictAcknowledged && (
-            <CleanerConflictWarning
-              cleanerName={cleaner2Name}
-              conflicts={cleaner2Conflicts}
-              clashes={cleaner2Clashes}
-              isOnLeave={cleaner2OnLeave}
-              isUnavailable={cleaner2Unavailable}
-              unavailableReason={cleaner2 ? unavailableReason[cleaner2] : undefined}
-              dayName={dayName}
-              canOverrideAvailability={canOverrideAvailability}
-              onConfirm={() => setConflictAcknowledged(true)}
-              onCancel={() => setCleaner2('')}
-            />
-          )}
+              {/* Conflict warning for this cleaner */}
+              {s.hasIssue && !conflictAcknowledged && (
+                <CleanerConflictWarning
+                  cleanerName={s.name}
+                  conflicts={s.conflicts}
+                  clashes={s.clashes}
+                  isOnLeave={s.onLeave}
+                  isUnavailable={s.unavailable}
+                  unavailableReason={s.id ? unavailableReason[s.id] : undefined}
+                  dayName={dayName}
+                  canOverrideAvailability={canOverrideAvailability}
+                  onConfirm={() => setConflictAcknowledged(true)}
+                  onCancel={() => handleCleanerChange(i, '')}
+                />
+              )}
+            </div>
+          ))}
         </Section>
 
         {/* Recurring */}

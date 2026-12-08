@@ -19,6 +19,7 @@ import { StatusFilter } from '@/components/schedule/StatusFilter';
 import { ScheduleJobCard } from '@/components/schedule/ScheduleJobCard';
 import { useScheduleJobs, type ScheduleJob } from '@/hooks/useScheduleJobs';
 import { sendJobSms } from '@/lib/sendJobSms';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 import { useXeroInvoiceSync } from '@/hooks/useXeroInvoiceSync';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -169,7 +170,7 @@ export default function SchedulePage() {
         .select('id')
         .eq('scheduled_date', newDate)
         .neq('id', job.id)
-        .or(`cleaner_1_id.eq.${cleanerId},cleaner_2_id.eq.${cleanerId}`)
+        .or(onJobFilter(cleanerId))
         .in('status', ['scheduled', 'in_progress']);
 
       if (conflicts && conflicts.length > 0) {
@@ -458,6 +459,9 @@ export default function SchedulePage() {
                 {upcomingJobs.map(job => {
                   const jobDate = new Date(job.scheduled_date + 'T00:00:00');
                   const isTodayJob = isToday(jobDate);
+                  // Everyone else on the clean, in slot order. The card joins
+                  // its two name props with " & ", so slots 3 and 4 ride on the second.
+                  const teammates = jobCleanerIds(job).filter(id => id !== user?.id).map(id => nameMap[id]).filter(Boolean);
                   return (
                     <div key={job.id}>
                       <p className="text-xs font-bold text-muted-foreground uppercase mb-2">
@@ -470,8 +474,8 @@ export default function SchedulePage() {
                         scheduledTime={job.scheduled_time?.slice(0, 5) || null}
                         estimatedDuration={job.estimated_duration ? job.estimated_duration / 60 : null}
                         status={job.status}
-                        cleaner1Name={job.cleaner_1_id && job.cleaner_1_id !== user?.id ? nameMap[job.cleaner_1_id] : null}
-                        cleaner2Name={job.cleaner_2_id && job.cleaner_2_id !== user?.id ? nameMap[job.cleaner_2_id] : null}
+                        cleaner1Name={teammates[0] || null}
+                        cleaner2Name={teammates.slice(1).join(' & ') || null}
                         propertyLat={job.properties?.lat ? Number(job.properties.lat) : undefined}
                         propertyLng={job.properties?.lng ? Number(job.properties.lng) : undefined}
                         showClockIn={isTodayJob}

@@ -28,6 +28,7 @@ import { ExtraTimePhotosModal } from '@/components/job-detail/ExtraTimePhotosMod
 import { CancelJobModal } from '@/components/job-detail/CancelJobModal';
 import { RescheduleJobModal } from '@/components/job-detail/RescheduleJobModal';
 import ClientCommsLog from '@/components/client-detail/ClientCommsLog';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function JobDetailPage() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -85,7 +86,7 @@ export default function JobDetailPage() {
     }
   }, [job]);
 
-  const cleanerIds = [job?.cleaner_1_id, job?.cleaner_2_id].filter(Boolean) as string[];
+  const cleanerIds = jobCleanerIds(job);
   const { data: profiles = [] } = useQuery({
     queryKey: ['job-detail-profiles', cleanerIds],
     queryFn: async () => {
@@ -431,6 +432,8 @@ export default function JobDetailPage() {
     awaiting_quote: { label: 'Needs Quote', className: AMBER },
     awaiting_approval: { label: 'Accepted — Confirm', className: AMBER },
     scheduled: { label: 'Scheduled', className: BLUE },
+    pending_cleaner: { label: 'Needs Cleaner', className: AMBER },
+    awaiting_cleaner_acceptance: { label: 'Awaiting Cleaners', className: AMBER },
     confirmed: { label: 'Confirmed', className: GREEN },
     in_progress: { label: 'In Progress', className: AMBER },
     completed: { label: 'Completed', className: GREEN },

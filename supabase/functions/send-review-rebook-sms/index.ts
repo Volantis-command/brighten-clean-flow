@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
     if (notifMap['send_rating_sms'] !== false) {
       let query = supabase
         .from('jobs')
-        .select('id, scheduled_date, property_id, clock_off, audit_rating, cleaner_1_id, cleaner_2_id, properties(property_name, client_name)')
+        .select('id, scheduled_date, property_id, clock_off, audit_rating, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, client_name)')
         .eq('status', 'completed')
         .is('feedback_rating_sms_sent_at', null)
         .not('clock_off', 'is', null);
@@ -113,14 +113,14 @@ Deno.serve(async (req) => {
         }
 
         // FIX 6: Check cleaner has NO job scheduled today
-        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean);
+        const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
         if (cleanerIds.length > 0) {
           const { count } = await supabase
             .from('jobs')
             .select('id', { count: 'exact', head: true })
             .eq('scheduled_date', today)
             .in('status', ['scheduled', 'confirmed', 'in_progress'])
-            .or(cleanerIds.map(id => `cleaner_1_id.eq.${id},cleaner_2_id.eq.${id}`).join(','));
+            .overlaps('cleaner_ids', cleanerIds as string[]);
           if ((count || 0) > 0) {
             results.push({ job_id: job.id, type: 'rating', status: 'skipped', reason: 'cleaner_busy_today' });
             continue;

@@ -3,6 +3,8 @@
  * Palette chosen for readability on white backgrounds with white text.
  */
 
+import { jobCleanerIds } from '@/lib/jobCleaners';
+
 export interface CleanerColor {
   /** Tailwind-safe bg class (HSL via inline style instead) */
   bg: string;
@@ -92,14 +94,14 @@ export function getCleanerInitial(id: string | null, nameMap: Record<string, str
  * Build a legend array from the jobs currently visible.
  */
 export function buildCleanerLegend(
-  jobs: { cleaner_1_id: string | null; cleaner_2_id: string | null }[],
+  jobs: { cleaner_1_id: string | null; cleaner_2_id: string | null; cleaner_3_id?: string | null; cleaner_4_id?: string | null }[],
   nameMap: Record<string, string>
 ): { id: string; name: string; color: CleanerColor }[] {
   const seen = new Set<string>();
   const legend: { id: string; name: string; color: CleanerColor }[] = [];
 
   jobs.forEach(j => {
-    [j.cleaner_1_id, j.cleaner_2_id].forEach(cid => {
+    jobCleanerIds(j).forEach(cid => {
       if (cid && !seen.has(cid)) {
         seen.add(cid);
         legend.push({

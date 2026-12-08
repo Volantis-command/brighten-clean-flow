@@ -164,6 +164,8 @@ Deno.serve(async (req) => {
               estimated_duration: job.estimated_duration,
               cleaner_1_id: job.cleaner_1_id,
               cleaner_2_id: job.cleaner_2_id,
+              cleaner_3_id: job.cleaner_3_id,
+              cleaner_4_id: job.cleaner_4_id,
               // A standing booking with the same cleaner stays confirmed rather
               // than sitting yellow waiting on an acceptance nobody asked for.
               status: job.cleaner_1_id ? 'confirmed' : 'pending_cleaner',

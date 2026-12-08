@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
   }
 
   let q = sb.from('jobs')
-    .select('id, scheduled_date, scheduled_time, status, estimated_duration, cleaner_1_id, cleaner_2_id, notes, is_back_to_back, is_owner_stay, properties:property_id(property_name, address, suburb)')
+    .select('id, scheduled_date, scheduled_time, status, estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes, is_back_to_back, is_owner_stay, properties:property_id(property_name, address, suburb)')
     .gte('scheduled_date', from)
     .lte('scheduled_date', to)
     .neq('status', 'cancelled')
@@ -122,7 +122,7 @@ Deno.serve(async (req) => {
     .order('scheduled_time', { ascending: true });
 
   // A cleaner only ever sees their own work.
-  if (!seesEveryone) q = q.or(`cleaner_1_id.eq.${cleanerId},cleaner_2_id.eq.${cleanerId}`);
+  if (!seesEveryone) q = q.contains('cleaner_ids', [cleanerId]);
 
   const { data: jobs, error: jobsErr } = await q;
   if (jobsErr) return json({ error: 'Could not load the roster' }, 500);
@@ -140,6 +140,8 @@ Deno.serve(async (req) => {
     const job = j as Record<string, unknown>;
     if (job.cleaner_1_id) peopleIds.add(String(job.cleaner_1_id));
     if (job.cleaner_2_id) peopleIds.add(String(job.cleaner_2_id));
+    if (job.cleaner_3_id) peopleIds.add(String(job.cleaner_3_id));
+    if (job.cleaner_4_id) peopleIds.add(String(job.cleaner_4_id));
   }
   const { data: people } = peopleIds.size
     ? await sb.from('profiles').select('id, full_name').in('id', [...peopleIds])
@@ -156,10 +158,11 @@ Deno.serve(async (req) => {
   const shaped = (jobs ?? []).map((j) => {
     const job = j as Record<string, unknown>;
     const prop = (job.properties ?? {}) as Record<string, unknown>;
-    const mine = String(job.cleaner_1_id ?? '') === cleanerId || String(job.cleaner_2_id ?? '') === cleanerId;
+    const mine = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id]
+      .some((id) => String(id ?? '') === cleanerId);
     const myAnswer = acceptanceFor.get(`${job.id}|${cleanerId}`) ?? null;
 
-    const team = [job.cleaner_1_id, job.cleaner_2_id]
+    const team = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id]
       .filter(Boolean)
       .map((id) => {
         const sid = String(id);

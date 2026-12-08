@@ -66,6 +66,8 @@ Deno.serve(async (req: Request) => {
       price_inc_gst: bodyPriceIncGst,
       cleaner_1_id: bodyCleaner1Id,
       cleaner_2_id: bodyCleaner2Id,
+      cleaner_3_id: bodyCleaner3Id,
+      cleaner_4_id: bodyCleaner4Id,
       estimated_duration: bodyEstimatedDuration,
     } = body;
 
@@ -91,6 +93,8 @@ Deno.serve(async (req: Request) => {
     let quote: any = null;
     const cleaner1Id = bodyCleaner1Id || null;
     const cleaner2Id = bodyCleaner2Id || null;
+    const cleaner3Id = bodyCleaner3Id || null;
+    const cleaner4Id = bodyCleaner4Id || null;
     const estimatedDuration = bodyEstimatedDuration ? Number(bodyEstimatedDuration) : null;
 
     // ── Scenario 1: Quote-based booking ──
@@ -184,6 +188,8 @@ Deno.serve(async (req: Request) => {
         client_name: jobClientName,
         cleaner_1_id: cleaner1Id,
         cleaner_2_id: cleaner2Id,
+        cleaner_3_id: cleaner3Id,
+        cleaner_4_id: cleaner4Id,
         estimated_duration: estimatedDuration,
       })
       .select("id")

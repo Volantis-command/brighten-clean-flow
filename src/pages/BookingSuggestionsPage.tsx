@@ -12,7 +12,8 @@ import { TimeSelect } from '@/components/ui/time-select';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useCleanersList } from '@/hooks/useCleanersList';
-import { syncJobAssignment, initialJobStatusForAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, initialJobStatusForAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
+import { hasNoCleaner, jobCleanerIds } from '@/lib/jobCleaners';
 
 const SOURCE_ICONS: Record<string, string> = {
   guesty: '🏠',
@@ -30,6 +31,8 @@ type DayJob = {
   status: string;
   cleaner_1_id: string | null;
   cleaner_2_id: string | null;
+  cleaner_3_id: string | null;
+  cleaner_4_id: string | null;
   estimated_duration: number | null;
   properties: { property_name: string | null; address: string | null } | null;
 };
@@ -65,7 +68,7 @@ function DayDecisionPanel({
 
   const date = new Date(`${suggestion.suggested_clean_date}T00:00:00`);
   const property = suggestion.properties as any;
-  const unassignedCount = jobs.filter((job) => !job.cleaner_1_id && !job.cleaner_2_id).length;
+  const unassignedCount = jobs.filter((job) => hasNoCleaner(job)).length;
   const samePropertyJob = jobs.find((job) => job.property_id === suggestion.property_id);
 
   return (
@@ -131,9 +134,8 @@ function DayDecisionPanel({
         ) : (
           <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
             {jobs.map((job) => {
-              const assignedNames = [job.cleaner_1_id, job.cleaner_2_id]
-                .filter(Boolean)
-                .map((id) => cleanerNames[id as string] || 'Cleaner');
+              const assignedNames = jobCleanerIds(job)
+                .map((id) => cleanerNames[id] || 'Cleaner');
               return (
                 <div key={job.id} className="rounded-xl border border-border bg-background/70 p-3">
                   <div className="flex items-start justify-between gap-3">
@@ -181,7 +183,8 @@ export default function BookingSuggestionsPage() {
   const { data: cleaners = [] } = useCleanersList();
   const [approveModal, setApproveModal] = useState<any>(null);
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(null);
-  const [cleanerId, setCleanerId] = useState('');
+  // Up to four cleaners, in slot order ('' = empty).
+  const [team, setTeam] = useState<string[]>(emptyTeam);
   const [cleanTime, setCleanTime] = useState('10:00');
   const [submitting, setSubmitting] = useState(false);
 
@@ -208,7 +211,7 @@ export default function BookingSuggestionsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('jobs')
-        .select('id, property_id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, estimated_duration, properties(property_name, address)')
+        .select('id, property_id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, estimated_duration, properties(property_name, address)')
         .eq('scheduled_date', selectedCleanDate as string)
         .neq('status', 'cancelled')
         .order('scheduled_time', { ascending: true });
@@ -227,7 +230,8 @@ export default function BookingSuggestionsPage() {
     setSubmitting(true);
     try {
       const prop = approveModal.properties as any;
-      const finalCleanerId = cleanerId || prop?.default_cleaner_id || null;
+      const finalCleanerId = team[0] || prop?.default_cleaner_id || null;
+      const finalTeam = teamSlotsPayload([finalCleanerId, ...team.slice(1)]);
       const sourceReference = approveModal.external_ref || approveModal.id;
 
       // Guard 1 — don't double-book: if a live job already exists for this
@@ -250,8 +254,8 @@ export default function BookingSuggestionsPage() {
         property_id: approveModal.property_id,
         scheduled_date: approveModal.suggested_clean_date,
         scheduled_time: cleanTime,
-        cleaner_1_id: finalCleanerId,
-        status: initialJobStatusForAssignment(finalCleanerId, null),
+        ...finalTeam,
+        status: initialJobStatusForAssignment(finalTeam),
         price_ex_gst: prop?.price_turnover || null,
         source: approveModal.source,
         source_turnover_key: `ical:${approveModal.property_id}:${sourceReference}`,
@@ -278,7 +282,7 @@ export default function BookingSuggestionsPage() {
       }
 
       // Sync acceptance + notify cleaner
-      if (job?.id && finalCleanerId) {
+      if (job?.id && !hasNoCleaner(finalTeam)) {
         await syncJobAssignment(job.id, { sendSms: true });
       }
 
@@ -359,7 +363,7 @@ export default function BookingSuggestionsPage() {
                   </div>
                   <div className="flex gap-2">
                     <Button size="sm" className="flex-1 gap-1 bg-brightly font-bold text-white hover:bg-brightly-hover"
-                      onClick={() => { setSelectedSuggestionId(s.id); setApproveModal(s); setCleanerId(prop?.default_cleaner_id || ''); setCleanTime(s.suggested_clean_time || '10:00'); }}>
+                      onClick={() => { setSelectedSuggestionId(s.id); setApproveModal(s); setTeam(setTeamSlot(emptyTeam(), 0, prop?.default_cleaner_id || '')); setCleanTime(s.suggested_clean_time || '10:00'); }}>
                       <Check className="h-4 w-4" /> Approve
                     </Button>
                     <Button size="sm" variant="outline" className="flex-1 gap-1 border-destructive font-bold text-destructive"
@@ -409,7 +413,7 @@ export default function BookingSuggestionsPage() {
                   {format(new Date(`${approveModal.suggested_clean_date}T00:00:00`), 'EEEE, d MMMM')}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {dayJobs.length} clean{dayJobs.length === 1 ? '' : 's'} already scheduled · {dayJobs.filter((job) => !job.cleaner_1_id && !job.cleaner_2_id).length} unassigned
+                  {dayJobs.length} clean{dayJobs.length === 1 ? '' : 's'} already scheduled · {dayJobs.filter((job) => hasNoCleaner(job)).length} unassigned
                 </p>
               </div>
             )}
@@ -417,17 +421,22 @@ export default function BookingSuggestionsPage() {
               <Label>Clean Time</Label>
               <TimeSelect value={cleanTime} onChange={setCleanTime} />
             </div>
-            <div>
-              <Label>Assign Cleaner</Label>
-              <Select value={cleanerId} onValueChange={setCleanerId}>
-                <SelectTrigger><SelectValue placeholder="Select cleaner" /></SelectTrigger>
-                <SelectContent>
-                  {cleaners.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.full_name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {team.map((id, i) => isTeamSlotVisible(team, i) && (
+              <div key={i}>
+                <Label>{i === 0 ? 'Cleaner 1' : `Cleaner ${i + 1} (optional)`}</Label>
+                <Select value={i === 0 ? id : (id || '__none__')} onValueChange={(v) => setTeam((t) => setTeamSlot(t, i, v === '__none__' ? '' : v))}>
+                  <SelectTrigger><SelectValue placeholder={i === 0 ? 'Select cleaner' : 'None'} /></SelectTrigger>
+                  <SelectContent>
+                    {i > 0 && <SelectItem value="__none__">None</SelectItem>}
+                    {cleaners
+                      .filter((c) => !team.some((other, j) => j !== i && other === c.id))
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.full_name}</SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
             <Button onClick={handleApprove} disabled={submitting} className="w-full bg-brightly hover:bg-brightly-hover text-white font-bold">
               {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Create Job

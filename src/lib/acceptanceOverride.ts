@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { supabase } from '@/integrations/supabase/client';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 /** Mark one cleaner as accepted on this job, on their behalf. */
 export async function markAcceptedByAdmin(jobId: string, cleanerId: string) {
@@ -53,12 +54,12 @@ export async function markAcceptedByAdmin(jobId: string, cleanerId: string) {
   // every band under it is green.
   const { data: job, error: jobErr } = await supabase
     .from('jobs')
-    .select('cleaner_1_id, cleaner_2_id, status')
+    .select('cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, status')
     .eq('id', jobId)
     .maybeSingle();
   if (jobErr || !job) return;
 
-  const team = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean).map(String);
+  const team = jobCleanerIds(job).map(String);
   if (team.length === 0) return;
 
   const { data: all } = await supabase

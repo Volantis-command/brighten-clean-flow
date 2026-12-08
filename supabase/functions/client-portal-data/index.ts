@@ -120,7 +120,7 @@ Deno.serve(async (req) => {
     if (propertyIds.length > 0) {
       const { data } = await supabase
         .from("jobs")
-        .select("id, scheduled_date, scheduled_time, status, price_inc_gst, price_ex_gst, property_id, cleaner_1_id, cleaner_2_id, feedback_score, notes, clean_type, invoice_status, invoice_amount, xero_invoice_number, invoice_raised_at, invoice_sent_at, invoice_paid_at, report_token")
+        .select("id, scheduled_date, scheduled_time, status, price_inc_gst, price_ex_gst, property_id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, feedback_score, notes, clean_type, invoice_status, invoice_amount, xero_invoice_number, invoice_raised_at, invoice_sent_at, invoice_paid_at, report_token")
         .in("property_id", propertyIds)
         .order("scheduled_date", { ascending: false });
       jobs = data || [];
@@ -137,7 +137,7 @@ Deno.serve(async (req) => {
     }
 
     // Cleaners
-    const cleanerIds = [...new Set(jobs.flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id]).filter(Boolean))];
+    const cleanerIds = [...new Set(jobs.flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id, j.cleaner_3_id, j.cleaner_4_id]).filter(Boolean))];
     let cleaners: any[] = [];
     if (cleanerIds.length > 0) {
       const { data } = await supabase

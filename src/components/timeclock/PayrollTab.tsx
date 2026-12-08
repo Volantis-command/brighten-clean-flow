@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { format, differenceInMinutes, startOfWeek, endOfWeek, addWeeks, subWeeks } from 'date-fns';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function PayrollTab() {
   const now = new Date();
@@ -41,7 +42,7 @@ export default function PayrollTab() {
     queryFn: async () => {
       const { data } = await supabase
         .from('jobs')
-        .select('id, clock_on, clock_off, status, scheduled_date, duration_minutes, cleaner_1_id, cleaner_2_id, notes, properties(property_name)')
+        .select('id, clock_on, clock_off, status, scheduled_date, duration_minutes, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes, properties(property_name)')
         .not('clock_on', 'is', null)
         .gte('scheduled_date', periodStart)
         .lte('scheduled_date', periodEnd)
@@ -85,9 +86,7 @@ export default function PayrollTab() {
     const data: Record<string, { jobCount: number; totalMinutes: number; jobsByType: Record<string, number>; shadowMinutes?: number }> = {};
 
     jobs.forEach((job: any) => {
-      const ids: string[] = [];
-      if (job.cleaner_1_id) ids.push(job.cleaner_1_id);
-      if (job.cleaner_2_id) ids.push(job.cleaner_2_id);
+      const ids: string[] = jobCleanerIds(job);
 
       const minutes = job.duration_minutes || (job.clock_on && job.clock_off
         ? differenceInMinutes(new Date(job.clock_off), new Date(job.clock_on))

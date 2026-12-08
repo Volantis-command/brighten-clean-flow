@@ -14,6 +14,7 @@ import LiveCleanStatus from '@/components/client-portal/LiveCleanStatus';
 import PendingBookingsCard from '@/components/client-portal/PendingBookingsCard';
 import PropertyInvoicesTab from '@/components/property/PropertyInvoicesTab';
 import ClientFeedbackDialog from '@/components/client-feedback/ClientFeedbackDialog';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function ClientPortalPropertyPage() {
   const { id: propertyId } = useParams<{ id: string }>();
@@ -50,7 +51,7 @@ export default function ClientPortalPropertyPage() {
     enabled: !!propertyId && !!clientId,
   });
 
-  const cleanerIds = [...new Set(jobs.flatMap((j: any) => [j.cleaner_1_id, j.cleaner_2_id]).filter(Boolean))];
+  const cleanerIds = [...new Set(jobs.flatMap((j: any) => jobCleanerIds(j)))];
   const { data: cleanerProfiles = [] } = useQuery({
     queryKey: ['cp-cleaners', cleanerIds],
     queryFn: async () => {
@@ -189,8 +190,7 @@ export default function ClientPortalPropertyPage() {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <InfoItem label="Date" value={format(new Date(lastCompleteJob.scheduled_date + 'T00:00:00'), 'dd MMM yyyy')} />
               <InfoItem label="Cleaners" value={
-                [lastCompleteJob.cleaner_1_id, lastCompleteJob.cleaner_2_id]
-                  .filter(Boolean)
+                jobCleanerIds(lastCompleteJob)
                   .map((id: string) => nameMap[id] || 'Cleaner')
                   .join(', ') || '—'
               } />

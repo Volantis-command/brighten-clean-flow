@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import CompletionPhotoGallery from './CompletionPhotoGallery';
 import RateCleanStars from './RateCleanStars';
+import { jobCleaners, teamLabel } from '@/lib/jobCleaners';
 // TipCleanerButton temporarily removed from UI per Brendan 2026-04-27.
 // The component + edge function (create-tip-checkout) + cleaner_tips
 // table are still in place — bring back by re-adding the import + the
@@ -83,10 +84,13 @@ export default function CleanFormsArchive({
     enabled: !!openJobId,
   });
 
-  const cleanerName = (id: string | null) => {
-    if (!id) return null;
-    const p = cleanerProfiles.find((c: any) => c.id === id);
-    return p?.full_name?.split(' ')[0] || null;
+  const cleanerNameMap: Record<string, string> = Object.fromEntries(
+    cleanerProfiles.map((c: any) => [c.id, c.full_name || '']),
+  );
+  // Everyone on the clean by first name, "Jess" or "Jess and Mia".
+  const teamName = (job: any) => {
+    const team = jobCleaners(job, cleanerNameMap).filter((c) => cleanerNameMap[c.id]);
+    return team.length ? { label: teamLabel(team), count: team.length } : null;
   };
 
   // Open the in-app /report/:report_token page (mobile-friendly, fully
@@ -160,7 +164,7 @@ export default function CleanFormsArchive({
             const score = scoreByJob[job.id];
             const stars = scoreToStars(score);
             const isOpen = openJobId === job.id;
-            const cName = cleanerName(job.cleaner_1_id);
+            const team = teamName(job);
             const comments = feedbackByJob[job.id];
             return (
               <div key={job.id} className={`rounded-xl border ${isOpen ? 'border-primary' : 'border-border'} overflow-hidden`}>
@@ -174,7 +178,7 @@ export default function CleanFormsArchive({
                         {format(new Date(job.scheduled_date + 'T00:00:00'), 'EEE, dd MMM yyyy')}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {cName ? `Cleaner: ${cName}` : 'Cleaner unassigned'}
+                        {team ? `${team.count > 1 ? 'Cleaners' : 'Cleaner'}: ${team.label}` : 'Cleaner unassigned'}
                         {audit && ` · QC ${audit.percentage}%`}
                       </p>
                     </div>

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Star, CheckCircle, Clock, ClipboardCheck, Camera, XCircle, Loader2 } from 'lucide-react';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 interface Props {
   staffId: string;
@@ -20,7 +21,7 @@ export function StaffPerformanceSection({ staffId, staffName }: Props) {
       const { data: jobs } = await supabase
         .from('jobs')
         .select('id, status, estimated_duration, scheduled_date')
-        .or(`cleaner_1_id.eq.${staffId},cleaner_2_id.eq.${staffId}`)
+        .or(onJobFilter(staffId))
         .gte('scheduled_date', cutoffStr);
 
       const allJobs = jobs || [];
@@ -148,15 +149,14 @@ export function useStaffPerformanceBadges(staffIds: string[]) {
       // Batch: get all feedback for jobs assigned to these cleaners
       const { data: allJobs } = await supabase
         .from('jobs')
-        .select('id, cleaner_1_id, cleaner_2_id, status')
+        .select('id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, status')
         .eq('status', 'completed')
-        .or(staffIds.map(id => `cleaner_1_id.eq.${id},cleaner_2_id.eq.${id}`).join(','));
+        .or(staffIds.map(id => onJobFilter(id)).join(','));
 
       const jobsByStaff: Record<string, string[]> = {};
       staffIds.forEach(id => { jobsByStaff[id] = []; });
       (allJobs || []).forEach((j: any) => {
-        if (j.cleaner_1_id && jobsByStaff[j.cleaner_1_id]) jobsByStaff[j.cleaner_1_id].push(j.id);
-        if (j.cleaner_2_id && jobsByStaff[j.cleaner_2_id]) jobsByStaff[j.cleaner_2_id].push(j.id);
+        jobCleanerIds(j).forEach((id) => { if (jobsByStaff[id]) jobsByStaff[id].push(j.id); });
       });
 
       const allJobIds = [...new Set((allJobs || []).map((j: any) => j.id))];

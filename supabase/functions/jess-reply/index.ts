@@ -318,7 +318,7 @@ Deno.serve(async (req: Request) => {
     } else if (who.type === "staff") {
       const { data: jobs } = await sb
         .from("jobs").select("scheduled_date, scheduled_time, status, properties(property_name)")
-        .or(`cleaner_1_id.eq.${who.id},cleaner_2_id.eq.${who.id}`)
+        .contains("cleaner_ids", [who.id])
         .gte("scheduled_date", new Date().toISOString().slice(0, 10))
         .order("scheduled_date").limit(5);
       context =

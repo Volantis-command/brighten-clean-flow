@@ -85,7 +85,7 @@ export default function BookingRequestsPage() {
         scheduled_date: confirmDate || selectedRequest.requested_date,
         scheduled_time: confirmTime || null,
         cleaner_1_id: assignedCleaner || null,
-        status: initialJobStatusForAssignment(assignedCleaner || null, null),
+        status: initialJobStatusForAssignment([assignedCleaner || null]),
         notes: selectedRequest.notes || null,
       } as any).select('id').single();
       if (jobErr) throw jobErr;

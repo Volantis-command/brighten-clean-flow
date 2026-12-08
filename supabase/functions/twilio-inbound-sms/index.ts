@@ -457,11 +457,10 @@ Deno.serve(async (req) => {
       if (matchedAcceptance) {
         selectedProfile = matchingProfiles.find((p: any) => p.id === matchedAcceptance.cleaner_id) || selectedProfile;
       } else {
-        const jobOrFilters = matchingProfileIds.flatMap((id: string) => [`cleaner_1_id.eq.${id}`, `cleaner_2_id.eq.${id}`]).join(',');
         const { data: assignedJobs } = await supabase
           .from('jobs')
-          .select('id, status, scheduled_date, scheduled_time, created_at, cleaner_1_id, cleaner_2_id, properties(property_name)')
-          .or(jobOrFilters)
+          .select('id, status, scheduled_date, scheduled_time, created_at, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name)')
+          .overlaps('cleaner_ids', matchingProfileIds)
           .in('status', PENDING_JOB_STATUSES)
           .order('created_at', { ascending: false })
           .limit(20);
@@ -469,9 +468,8 @@ Deno.serve(async (req) => {
         const candidateJob = (assignedJobs || [])[0];
         if (candidateJob) {
           matchedJob = candidateJob as any;
-          const matchedCleanerId = candidateJob.cleaner_1_id && matchingProfileIds.includes(candidateJob.cleaner_1_id)
-            ? candidateJob.cleaner_1_id
-            : candidateJob.cleaner_2_id;
+          const matchedCleanerId = [candidateJob.cleaner_1_id, candidateJob.cleaner_2_id, candidateJob.cleaner_3_id, candidateJob.cleaner_4_id]
+            .find((cid: string | null) => cid && matchingProfileIds.includes(cid));
           selectedProfile = matchingProfiles.find((p: any) => p.id === matchedCleanerId) || selectedProfile;
         }
       }
@@ -499,11 +497,11 @@ Deno.serve(async (req) => {
           //    and in-app accept land in the same state.
           const { data: jobRow } = await supabase
             .from('jobs')
-            .select('cleaner_1_id, cleaner_2_id, status')
+            .select('cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, status')
             .eq('id', matchedJob.id)
             .maybeSingle();
           if (jobRow) {
-            const assignedIds = [jobRow.cleaner_1_id, jobRow.cleaner_2_id].filter(Boolean) as string[];
+            const assignedIds = [jobRow.cleaner_1_id, jobRow.cleaner_2_id, jobRow.cleaner_3_id, jobRow.cleaner_4_id].filter(Boolean) as string[];
             const { data: allAcceptances } = await supabase
               .from('job_acceptances')
               .select('cleaner_id, acceptance_status')
@@ -540,17 +538,18 @@ Deno.serve(async (req) => {
           //    reassign.
           const { data: jobRow } = await supabase
             .from('jobs')
-            .select('cleaner_1_id, cleaner_2_id')
+            .select('cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id')
             .eq('id', matchedJob.id)
             .maybeSingle();
           if (jobRow) {
             const update: Record<string, any> = {};
-            if (jobRow.cleaner_1_id === selectedProfile.id) update.cleaner_1_id = null;
-            if (jobRow.cleaner_2_id === selectedProfile.id) update.cleaner_2_id = null;
-            const remaining = [
-              update.cleaner_1_id === undefined ? jobRow.cleaner_1_id : update.cleaner_1_id,
-              update.cleaner_2_id === undefined ? jobRow.cleaner_2_id : update.cleaner_2_id,
-            ].filter(Boolean);
+            const slotKeys = ['cleaner_1_id', 'cleaner_2_id', 'cleaner_3_id', 'cleaner_4_id'] as const;
+            for (const k of slotKeys) {
+              if (jobRow[k] === selectedProfile.id) update[k] = null;
+            }
+            const remaining = slotKeys
+              .map((k) => (update[k] === undefined ? jobRow[k] : update[k]))
+              .filter(Boolean);
             if (remaining.length === 0) update.status = 'pending_cleaner';
             if (Object.keys(update).length > 0) {
               await supabase.from('jobs').update(update as any).eq('id', matchedJob.id);

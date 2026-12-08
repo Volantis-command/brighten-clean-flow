@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Clock, CheckCircle2, CalendarCheck, Navigation } from 'lucide-react';
 import { format } from 'date-fns';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 // Real-time clock-on indicator on the client portal.
 //
@@ -32,6 +33,8 @@ interface ActiveJob {
   on_route_at: string | null;
   cleaner_1_id: string | null;
   cleaner_2_id: string | null;
+  cleaner_3_id: string | null;
+  cleaner_4_id: string | null;
   scheduled_date: string;
   scheduled_time: string | null;
 }
@@ -49,7 +52,7 @@ export default function LiveCleanStatus({ propertyId, cleanerNames }: LiveCleanS
       const today = format(new Date(), 'yyyy-MM-dd');
       const { data } = await supabase
         .from('jobs')
-        .select('id, status, clock_on, clock_off, on_route_at, cleaner_1_id, cleaner_2_id, scheduled_date, scheduled_time' as any)
+        .select('id, status, clock_on, clock_off, on_route_at, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, scheduled_date, scheduled_time' as any)
         .eq('property_id', propertyId)
         .eq('scheduled_date', today)
         .in('status', ['scheduled', 'confirmed', 'in_progress', 'completed'])
@@ -112,10 +115,15 @@ export default function LiveCleanStatus({ propertyId, cleanerNames }: LiveCleanS
 
   if (!job) return null;
 
-  const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id].filter(Boolean) as string[];
+  const cleanerIds = jobCleanerIds(job);
   const cleaners = cleanerIds.map(id => cleanerNames[id] || 'Your cleaner');
   const primaryName = cleaners[0] || 'Your cleaner';
   const primaryFirst = primaryName.split(' ')[0];
+  // Everyone after the lead, by first name: "Mia", "Mia and Rae", "Mia, Rae and Tom".
+  const others = cleaners.slice(1).map(n => n.split(' ')[0]);
+  const othersLabel = others.length > 1
+    ? `${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}`
+    : others[0] || '';
 
   // Pre-arrival: scheduled/confirmed for today and not yet on-route.
   if ((job.status === 'scheduled' || job.status === 'confirmed') && !job.on_route_at) {
@@ -131,7 +139,7 @@ export default function LiveCleanStatus({ propertyId, cleanerNames }: LiveCleanS
               Clean today at {timeLabel}
             </p>
             <p className="text-sm text-blue-800 dark:text-blue-200/80">
-              {primaryFirst} is your cleaner{cleaners.length > 1 ? `, with ${cleaners[1].split(' ')[0]}` : ''}.
+              {primaryFirst} is your cleaner{cleaners.length > 1 ? `, with ${othersLabel}` : ''}.
             </p>
           </div>
         </div>
@@ -237,7 +245,7 @@ export default function LiveCleanStatus({ propertyId, cleanerNames }: LiveCleanS
             {cleaners.length > 1 && (
               <>
                 <span className="opacity-50">·</span>
-                <span>+ {cleaners[1].split(' ')[0]}</span>
+                <span>+ {othersLabel}</span>
               </>
             )}
           </div>

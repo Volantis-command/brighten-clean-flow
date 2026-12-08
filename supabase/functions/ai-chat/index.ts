@@ -151,8 +151,8 @@ serve(async (req) => {
     if (cleanerMode) {
       const { data: ownJobs } = await serviceClient
         .from("jobs")
-        .select("id, status, scheduled_date, scheduled_time, notes, cleaner_1_id, cleaner_2_id, properties(property_name, address)")
-        .or(`cleaner_1_id.eq.${user.id},cleaner_2_id.eq.${user.id}`)
+        .select("id, status, scheduled_date, scheduled_time, notes, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address)")
+        .contains("cleaner_ids", [user.id])
         .gte("scheduled_date", weekAgo)
         .lte("scheduled_date", monthAhead)
         .order("scheduled_date", { ascending: true })
@@ -163,7 +163,7 @@ ${(ownJobs || []).map((job: any) => `- ${job.scheduled_date} ${job.scheduled_tim
 `;
     } else {
       const [jobsThisMonthRes, jobsTodayRes, recentFeedbackRes, cleanersRes, propertiesRes] = await Promise.all([
-        serviceClient.from("jobs").select("id, status, price_ex_gst, cleaner_1_id, cleaner_2_id, scheduled_date, scheduled_time, property_id, properties(property_name, address)").gte("scheduled_date", monthStart),
+        serviceClient.from("jobs").select("id, status, price_ex_gst, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, scheduled_date, scheduled_time, property_id, properties(property_name, address)").gte("scheduled_date", monthStart),
         serviceClient.from("jobs").select("id, status, scheduled_time, cleaner_1_id, properties(property_name, address)").eq("scheduled_date", today),
         serviceClient.from("job_feedback").select("score, created_at, client_id").gte("created_at", weekAgo).order("created_at", { ascending: false }).limit(20),
         serviceClient.from("profiles").select("id, full_name").limit(100),
@@ -181,6 +181,8 @@ ${(ownJobs || []).map((job: any) => `- ${job.scheduled_date} ${job.scheduled_tim
       completedThisMonth.forEach((job: any) => {
         if (job.cleaner_1_id) cleanerJobCounts[job.cleaner_1_id] = (cleanerJobCounts[job.cleaner_1_id] || 0) + 1;
         if (job.cleaner_2_id) cleanerJobCounts[job.cleaner_2_id] = (cleanerJobCounts[job.cleaner_2_id] || 0) + 1;
+        if (job.cleaner_3_id) cleanerJobCounts[job.cleaner_3_id] = (cleanerJobCounts[job.cleaner_3_id] || 0) + 1;
+        if (job.cleaner_4_id) cleanerJobCounts[job.cleaner_4_id] = (cleanerJobCounts[job.cleaner_4_id] || 0) + 1;
       });
       const cleanerMap: Record<string, string> = {};
       allCleaners.forEach((cleaner: any) => { cleanerMap[cleaner.id] = cleaner.full_name || "Unknown"; });

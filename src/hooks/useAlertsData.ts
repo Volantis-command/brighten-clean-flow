@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format, formatDistanceToNow } from 'date-fns';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export interface AlertItem {
   id: string;
@@ -121,14 +122,14 @@ export function useAlertsData() {
     queryFn: async () => {
       const { data } = await supabase
         .from('jobs')
-        .select('id, extra_time_notes, cleaner_1_id, clock_on, properties(property_name)')
+        .select('id, extra_time_notes, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, clock_on, properties(property_name)')
         .eq('extra_time_requested', true)
         .is('extra_time_approved' as any, null)
         .eq('status', 'in_progress')
         .order('clock_on', { ascending: true })
         .limit(20);
       if (!data || data.length === 0) return [];
-      const cleanerIds = data.map((j: any) => j.cleaner_1_id).filter(Boolean);
+      const cleanerIds = [...new Set(data.flatMap((j: any) => jobCleanerIds(j)))];
       let nameMap: Record<string, string> = {};
       if (cleanerIds.length > 0) {
         const { data: profiles } = await supabase.from('profiles').select('id, full_name').in('id', cleanerIds);
@@ -137,7 +138,7 @@ export function useAlertsData() {
       return data.map((j: any) => ({
         id: `et-${j.id}`,
         group: 'extra_time',
-        title: `${nameMap[j.cleaner_1_id] || 'Cleaner'} at ${(j.properties as any)?.property_name || 'property'}`,
+        title: `${jobCleanerIds(j).map((id) => nameMap[id]).filter(Boolean).join(', ') || 'Cleaner'} at ${(j.properties as any)?.property_name || 'property'}`,
         subtitle: j.extra_time_notes || 'Needs extra time',
         timestamp: j.clock_on,
         path: `/jobs/${j.id}`,
@@ -202,7 +203,7 @@ export function useAlertsData() {
     queryFn: async () => {
       const { data } = await supabase
         .from('jobs')
-        .select('id, scheduled_time, cleaner_1_id, properties(property_name)')
+        .select('id, scheduled_time, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name)')
         .eq('scheduled_date', today)
         .in('status', ['confirmed', 'scheduled'])
         .is('clock_on', null)
@@ -217,7 +218,7 @@ export function useAlertsData() {
         return nowMins - schedMins >= 30;
       });
       if (late.length === 0) return [];
-      const cleanerIds = late.map((j: any) => j.cleaner_1_id).filter(Boolean);
+      const cleanerIds = [...new Set(late.flatMap((j: any) => jobCleanerIds(j)))];
       let nameMap: Record<string, string> = {};
       if (cleanerIds.length > 0) {
         const { data: profiles } = await supabase.from('profiles').select('id, full_name').in('id', cleanerIds);
@@ -226,7 +227,7 @@ export function useAlertsData() {
       return late.map((j: any) => ({
         id: `nco-${j.id}`,
         group: 'not_clocked_on',
-        title: `${nameMap[j.cleaner_1_id] || 'Cleaner'} — ${(j.properties as any)?.property_name || 'property'}`,
+        title: `${jobCleanerIds(j).map((id) => nameMap[id]).filter(Boolean).join(', ') || 'Cleaner'} — ${(j.properties as any)?.property_name || 'property'}`,
         subtitle: `Scheduled ${(j.scheduled_time as string).slice(0, 5)} — Not clocked on`,
         path: `/jobs/${j.id}`,
         meta: { jobId: j.id },

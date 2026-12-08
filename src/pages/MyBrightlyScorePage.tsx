@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { TrendingUp, Loader2, ClipboardCheck } from 'lucide-react';
 import { format } from 'date-fns';
+import { onJobFilter } from '@/lib/jobCleaners';
 
 /** Animated circular score ring per Section 7 spec */
 function BrightlyScoreRing({ scorePct, label }: { scorePct: number; label: string }) {
@@ -93,7 +94,7 @@ export default function MyBrightlyScorePage() {
       const { data: jobs } = await supabase
         .from('jobs')
         .select('id, scheduled_date, properties(property_name)')
-        .or(`cleaner_1_id.eq.${user!.id},cleaner_2_id.eq.${user!.id}`)
+        .or(onJobFilter(user!.id))
         .order('scheduled_date', { ascending: false })
         .limit(60);
 
@@ -128,7 +129,7 @@ export default function MyBrightlyScorePage() {
       const { data: jobs } = await supabase
         .from('jobs')
         .select('id, scheduled_date, completion_form_data')
-        .or(`cleaner_1_id.eq.${user!.id},cleaner_2_id.eq.${user!.id}`)
+        .or(onJobFilter(user!.id))
         .eq('status', 'completed')
         .order('scheduled_date', { ascending: false })
         .limit(200);

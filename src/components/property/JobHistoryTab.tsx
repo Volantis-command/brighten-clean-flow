@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Star, CalendarDays, User, DollarSign } from 'lucide-react';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 interface Props {
   propertyId: string;
@@ -17,7 +18,7 @@ export function JobHistoryTab({ propertyId }: Props) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('jobs')
-        .select('id, scheduled_date, scheduled_time, status, notes, price_ex_gst, cleaner_1_id, cleaner_2_id, feedback_score, series_id')
+        .select('id, scheduled_date, scheduled_time, status, notes, price_ex_gst, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, feedback_score, series_id')
         .eq('property_id', propertyId)
         .order('scheduled_date', { ascending: false });
       if (error) throw error;
@@ -26,7 +27,7 @@ export function JobHistoryTab({ propertyId }: Props) {
   });
 
   // Get cleaner names
-  const cleanerIds = [...new Set(jobs.flatMap(j => [j.cleaner_1_id, j.cleaner_2_id].filter(Boolean)))];
+  const cleanerIds = [...new Set(jobs.flatMap(j => jobCleanerIds(j)))];
   const { data: cleaners = [] } = useQuery({
     queryKey: ['property-job-cleaners', cleanerIds],
     queryFn: async () => {
@@ -110,7 +111,7 @@ export function JobHistoryTab({ propertyId }: Props) {
           {jobs.map((job) => {
             const si = statusLabel(job.status);
             const rating = feedbackMap[job.id];
-            const cleanerName = job.cleaner_1_id ? cleanerMap[job.cleaner_1_id] : null;
+            const cleanerName = jobCleanerIds(job).map(id => cleanerMap[id]).filter(Boolean).join(', ') || null;
             const serviceType = job.notes?.split(' — ')[0] || job.notes?.split('\n')[0] || 'Clean';
 
             return (

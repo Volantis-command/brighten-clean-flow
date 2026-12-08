@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { triggerJobAutoInvoice } from '@/lib/jobInvoice';
 import { sendJobSms } from '@/lib/sendJobSms';
+import { jobCleanerIds, onJobFilter } from '@/lib/jobCleaners';
 
 // ─── Photo field definition ───
 interface PhotoField {
@@ -187,7 +188,7 @@ export default function CompletionFormPage() {
   });
 
   // Fetch cleaner profiles
-  const cleanerIds = [job?.cleaner_1_id, job?.cleaner_2_id].filter(Boolean) as string[];
+  const cleanerIds = jobCleanerIds(job);
   const { data: profiles = [] } = useQuery({
     queryKey: ['completion-profiles', cleanerIds.join(',')],
     enabled: cleanerIds.length > 0,
@@ -450,7 +451,7 @@ export default function CompletionFormPage() {
       .select('id, scheduled_time, properties(property_name, address)')
       .eq('scheduled_date', job.scheduled_date)
       .in('status', ['confirmed', 'scheduled'])
-      .or(`cleaner_1_id.eq.${user.id},cleaner_2_id.eq.${user.id}`)
+      .or(onJobFilter(user.id))
       .gt('scheduled_time', job.scheduled_time || '00:00')
       .order('scheduled_time', { ascending: true })
       .limit(1);

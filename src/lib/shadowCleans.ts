@@ -9,6 +9,7 @@
 
 import { addDays, format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
+import { CLEANER_COLUMNS, isOnJob } from '@/lib/jobCleaners';
 import { edgeErrorMessage } from '@/lib/edgeError';
 import { sendJobSms } from '@/lib/sendJobSms';
 
@@ -160,7 +161,7 @@ export async function fetchSuggestedJobs(traineeId: string): Promise<SuggestedJo
     supabase.from('user_roles').select('user_id').in('role', ['admin', 'head_cleaner']),
     supabase
       .from('jobs')
-      .select('id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, properties(property_name, suburb, client_type)')
+      .select(`id, scheduled_date, scheduled_time, status, ${CLEANER_COLUMNS}, properties(property_name, suburb, client_type)`)
       .gte('scheduled_date', today)
       .lte('scheduled_date', until)
       .not('status', 'in', '(cancelled,completed)')
@@ -173,7 +174,7 @@ export async function fetchSuggestedJobs(traineeId: string): Promise<SuggestedJo
   const leadIds = new Set(((leads as any[]) || []).map(l => l.user_id));
   const taken = new Set(((booked as any[]) || []).map(b => b.job_id));
   const candidates = ((jobs as any[]) || []).filter(j =>
-    leadIds.has(j.cleaner_1_id) && j.cleaner_1_id !== traineeId && j.cleaner_2_id !== traineeId && !taken.has(j.id));
+    leadIds.has(j.cleaner_1_id) && !isOnJob(j, traineeId) && !taken.has(j.id));
 
   const supervisorIds = [...new Set(candidates.map(j => j.cleaner_1_id))];
   const { data: profiles } = supervisorIds.length

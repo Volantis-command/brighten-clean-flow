@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
       // The next clean coming up is the template: it carries any change made on
       // the calendar (time moved, cleaner swapped, price raised). If the series
       // has run dry, fall back to the last one that happened.
-      const fields = 'id, scheduled_date, scheduled_time, estimated_duration, cleaner_1_id, cleaner_2_id, price_ex_gst, price_inc_gst, notes, status';
+      const fields = 'id, scheduled_date, scheduled_time, estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, price_ex_gst, price_inc_gst, notes, status';
       const { data: upcoming } = await supabase
         .from('jobs').select(fields)
         .eq('series_id', s.id).gte('scheduled_date', today)
@@ -159,6 +159,8 @@ Deno.serve(async (req) => {
         series_id: s.id,
         cleaner_1_id: template?.cleaner_1_id ?? s.cleaner_1_id ?? null,
         cleaner_2_id: template?.cleaner_2_id ?? null,
+        cleaner_3_id: template?.cleaner_3_id ?? null,
+        cleaner_4_id: template?.cleaner_4_id ?? null,
         price_ex_gst: template?.price_ex_gst ?? s.price_ex_gst ?? null,
         price_inc_gst: template?.price_inc_gst ?? null,
         notes: template?.notes ?? s.notes ?? null,

@@ -14,6 +14,7 @@ import { Download, Check, Flag, Pencil, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, differenceInMinutes, parseISO } from 'date-fns';
 import PayrollTab from '@/components/timeclock/PayrollTab';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 export default function TimesheetsPage() {
   const { user } = useAuth();
@@ -69,7 +70,7 @@ export default function TimesheetsPage() {
       // Fallback: build entries from jobs table clock_on/clock_off
       let jobQuery = supabase
         .from('jobs')
-        .select('id, clock_on, clock_off, status, scheduled_date, scheduled_time, duration_minutes, cleaner_1_id, cleaner_2_id, properties(property_name, address)')
+        .select('id, clock_on, clock_off, status, scheduled_date, scheduled_time, duration_minutes, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address)')
         .not('clock_on', 'is', null)
         .gte('scheduled_date', periodStart)
         .lte('scheduled_date', periodEnd)
@@ -81,9 +82,7 @@ export default function TimesheetsPage() {
       // Map jobs to timesheet-like entries
       const entries: any[] = [];
       (jobsData || []).forEach((job: any) => {
-        const cleanerIds: string[] = [];
-        if (job.cleaner_1_id) cleanerIds.push(job.cleaner_1_id);
-        if (job.cleaner_2_id) cleanerIds.push(job.cleaner_2_id);
+        const cleanerIds: string[] = jobCleanerIds(job);
         
         // Filter by selected cleaner
         const relevantCleaners = selectedCleaner !== 'all' 

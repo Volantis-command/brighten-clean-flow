@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { ChevronDown, ChevronUp, Star } from 'lucide-react';
 import CleanerProfileChip from './CleanerProfileChip';
+import { jobCleaners, teamLabel } from '@/lib/jobCleaners';
 
 interface CleanHistoryListProps {
   jobs: any[];
@@ -44,10 +45,9 @@ export default function CleanHistoryList({
     return p ? (p.property_name || p.address) : 'Property';
   };
 
-  const getCleanerName = (id: string) => {
-    const c = cleanerProfiles.find((p: any) => p.id === id);
-    return c?.full_name?.split(' ')[0] || null;
-  };
+  const cleanerNameMap: Record<string, string> = Object.fromEntries(
+    cleanerProfiles.map((p: any) => [p.id, p.full_name || '']),
+  );
 
   const getFeedbackScore = (jobId: string) => {
     const fb = feedback.find((f: any) => f.job_id === jobId);
@@ -90,7 +90,8 @@ export default function CleanHistoryList({
 
       {filtered.slice(0, 50).map((job: any) => {
         const st = statusBadge(job.status);
-        const cleanerName = job.cleaner_1_id ? getCleanerName(job.cleaner_1_id) : null;
+        const team = jobCleaners(job, cleanerNameMap).filter((c) => cleanerNameMap[c.id]);
+        const cleanerName = team.length ? teamLabel(team) : null;
         const score = getFeedbackScore(job.id);
         const isExpanded = expandedId === job.id;
 
@@ -137,9 +138,11 @@ export default function CleanHistoryList({
                   )}
                   {cleanerName && (
                     <div>
-                      <span className="text-muted-foreground text-xs">Cleaner</span>
-                      <div className="mt-0.5">
-                        <CleanerProfileChip name={cleanerName} />
+                      <span className="text-muted-foreground text-xs">{team.length > 1 ? 'Cleaners' : 'Cleaner'}</span>
+                      <div className="mt-0.5 space-y-1">
+                        {team.map((c) => (
+                          <CleanerProfileChip key={c.id} name={c.first} />
+                        ))}
                       </div>
                     </div>
                   )}

@@ -18,7 +18,7 @@ export default function FormDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('job_forms')
-        .select('*, jobs(property_id, scheduled_date, scheduled_time, cleaner_1_id, cleaner_2_id, properties(property_name, bedrooms, bathrooms))')
+        .select('*, jobs(property_id, scheduled_date, scheduled_time, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, bedrooms, bathrooms))')
         .eq('id', formId!)
         .single();
       if (error) throw error;
@@ -28,7 +28,12 @@ export default function FormDetailPage() {
   });
 
   // Fetch cleaner profiles
-  const cleanerIds = form ? [form.cleaner_id, form.second_cleaner_id].filter(Boolean) : [];
+  // The form records two cleaners. A third or fourth on the job comes from the job itself.
+  const extraCleanerIds: string[] = form
+    ? [(form.jobs as any)?.cleaner_3_id, (form.jobs as any)?.cleaner_4_id]
+      .filter((id) => id && id !== form.cleaner_id && id !== form.second_cleaner_id)
+    : [];
+  const cleanerIds = form ? [form.cleaner_id, form.second_cleaner_id, ...extraCleanerIds].filter(Boolean) : [];
   const { data: profiles } = useQuery({
     queryKey: ['form-detail-profiles', cleanerIds],
     queryFn: async () => {
@@ -114,6 +119,7 @@ export default function FormDetailPage() {
             <span>
               {form.cleaner_id ? profileMap.get(form.cleaner_id) || 'Unknown' : '--'}
               {form.second_cleaner_id ? ` & ${profileMap.get(form.second_cleaner_id) || 'Unknown'}` : ''}
+              {extraCleanerIds.map((id) => ` & ${profileMap.get(id) || 'Unknown'}`).join('')}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-muted-foreground">

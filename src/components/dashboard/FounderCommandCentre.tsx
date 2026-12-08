@@ -22,6 +22,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { QuickActions } from './QuickActions';
 import SendQuoteLinkModal from './SendQuoteLinkModal';
+import { hasNoCleaner } from '@/lib/jobCleaners';
 
 interface FounderCommandCentreProps {
   firstName?: string;
@@ -36,6 +37,8 @@ interface OperatingJob {
   scheduled_time: string | null;
   cleaner_1_id: string | null;
   cleaner_2_id: string | null;
+  cleaner_3_id: string | null;
+  cleaner_4_id: string | null;
   invoice_status: string | null;
   invoice_amount: number | null;
   price_inc_gst: number | null;
@@ -117,7 +120,7 @@ export function FounderCommandCentre({ firstName, role, pendingSuggestionCount }
     queryFn: async () => {
       const { data, error } = await supabase
         .from('jobs')
-        .select('id,status,scheduled_date,scheduled_time,cleaner_1_id,cleaner_2_id,invoice_status,invoice_amount,price_inc_gst,properties(property_name,address)')
+        .select('id,status,scheduled_date,scheduled_time,cleaner_1_id,cleaner_2_id,cleaner_3_id,cleaner_4_id,invoice_status,invoice_amount,price_inc_gst,properties(property_name,address)')
         .gte('scheduled_date', today)
         .lte('scheduled_date', tomorrow)
         .in('status', ACTIVE_STATUSES)
@@ -188,9 +191,9 @@ export function FounderCommandCentre({ firstName, role, pendingSuggestionCount }
   const tomorrowJobs = operatingJobs.filter((job) => job.scheduled_date === tomorrow);
   const completed = todayJobs.filter((job) => job.status === 'completed').length;
   const underway = todayJobs.filter((job) => job.status === 'in_progress').length;
-  const unassigned = operatingJobs.filter((job) => !job.cleaner_1_id && !job.cleaner_2_id && !['completed', 'cancelled'].includes(job.status));
+  const unassigned = operatingJobs.filter((job) => hasNoCleaner(job) && !['completed', 'cancelled'].includes(job.status));
   const awaitingCleaner = operatingJobs.filter((job) => job.status === 'awaiting_cleaner_acceptance');
-  const safe = todayJobs.filter((job) => job.status === 'completed' || job.status === 'in_progress' || Boolean(job.cleaner_1_id || job.cleaner_2_id)).length;
+  const safe = todayJobs.filter((job) => job.status === 'completed' || job.status === 'in_progress' || !hasNoCleaner(job)).length;
   const readiness = todayJobs.length ? Math.round((safe / todayJobs.length) * 100) : 100;
   const atRisk = unassigned.length + pendingSuggestionCount;
 

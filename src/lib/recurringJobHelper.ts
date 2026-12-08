@@ -97,7 +97,7 @@ export async function createRecurringJobSeries(params: RecurringJobParams): Prom
       estimated_duration: estimatedDuration || null,
       cleaner_1_id: cleanerId || null,
       notes: notes || null,
-      status: initialJobStatusForAssignment(cleanerId || null, null),
+      status: initialJobStatusForAssignment([cleanerId || null]),
       price_ex_gst: priceExGst || null,
       price_inc_gst: priceIncGst || null,
       series_id: seriesId,

@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { edgeErrorMessage, edgeErrorBody } from '@/lib/edgeError';
 import { describeApprovalRefusal } from '@/lib/staffOnboarding';
+import { onJobFilter } from '@/lib/jobCleaners';
 
 type AppRole = 'admin' | 'head_cleaner' | 'cleaner';
 
@@ -756,7 +757,7 @@ function StaffDetailView({ staff, isAdmin, onBack, onboardingStatuses, getOnboar
       const { data } = await supabase
         .from('jobs')
         .select('id, scheduled_date, scheduled_time, status, clean_type, property_id, feedback_score, clock_on, clock_off, properties(property_name, address)')
-        .or(`cleaner_1_id.eq.${staff.id},cleaner_2_id.eq.${staff.id}`)
+        .or(onJobFilter(staff.id))
         .order('scheduled_date', { ascending: false });
       return data || [];
     },

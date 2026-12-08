@@ -22,7 +22,7 @@ import { TimeSelect } from '@/components/ui/time-select';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useCleanersList } from '@/hooks/useCleanersList';
-import { syncJobAssignment } from '@/lib/jobAssignment';
+import { syncJobAssignment, emptyTeam, setTeamSlot, teamSlotsPayload } from '@/lib/jobAssignment';
 import { edgeErrorMessage } from '@/lib/edgeError';
 
 interface Props {
@@ -68,13 +68,23 @@ export default function BookLeadDialog({ lead, open, onOpenChange, onBooked }: P
   const [hours, setHours] = useState(() => String(quotedHours(lead)));
   const [hoursEdited, setHoursEdited] = useState(false);
   const [priceInc, setPriceInc] = useState(() => (price.inc != null ? String(price.inc) : ''));
-  const [cleanerId, setCleanerId] = useState('');
-  const [cleaner2Id, setCleaner2Id] = useState('');
+  // Up to four cleaners, in slot order ('' = empty).
+  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const cleanerId = team[0];
+  const cleaner2Id = team[1];
+  const teamCount = team.filter(Boolean).length;
 
   const setTeamSize = (size: number) => {
     if (hoursEdited) return;
     const each = Math.round((quoteHours / size) * 4) / 4; // to the nearest 15 min
     setHours(String(each));
+  };
+  const pickCleaner = (index: number, value: string) => {
+    // Clearing Cleaner 1 clears the whole team, as it always has. Clearing a
+    // later slot closes the gap.
+    const next = index === 0 && !value ? emptyTeam() : setTeamSlot(team, index, value);
+    setTeam(next);
+    setTeamSize(Math.max(1, next.filter(Boolean).length));
   };
   const [textClient, setTextClient] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -127,8 +137,7 @@ export default function BookLeadDialog({ lead, open, onOpenChange, onBooked }: P
         const { error: assignErr } = await supabase
           .from('jobs')
           .update({
-            cleaner_1_id: cleanerId,
-            cleaner_2_id: cleaner2Id || null,
+            ...teamSlotsPayload(team),
             status: 'awaiting_cleaner_acceptance',
           } as any)
           .eq('id', jobId);
@@ -137,9 +146,11 @@ export default function BookLeadDialog({ lead, open, onOpenChange, onBooked }: P
         } else {
           try {
             await syncJobAssignment(jobId, { sendSms: true });
-            cleanerNote = cleaner2Id
-              ? 'Both cleaners have been texted to accept it.'
-              : 'The cleaner has been texted to accept it.';
+            cleanerNote = teamCount > 2
+              ? `All ${teamCount} cleaners have been texted to accept it.`
+              : cleaner2Id
+                ? 'Both cleaners have been texted to accept it.'
+                : 'The cleaner has been texted to accept it.';
           } catch (e: any) {
             cleanerNote = `Booked and assigned, but the text failed: ${e.message}`;
           }
@@ -251,7 +262,7 @@ export default function BookLeadDialog({ lead, open, onOpenChange, onBooked }: P
               />
               <span className="mt-1 block text-[11px] font-medium normal-case text-primary">
                 {cleaner2Id
-                  ? `${quoteHours} hrs of work, 2 cleaners`
+                  ? `${quoteHours} hrs of work, ${teamCount} cleaners`
                   : `Quoted ${quoteHours} hrs`}
               </span>
             </label>
@@ -263,40 +274,32 @@ export default function BookLeadDialog({ lead, open, onOpenChange, onBooked }: P
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              Cleaner 1
-              <select
-                value={cleanerId}
-                onChange={(e) => {
-                  setCleanerId(e.target.value);
-                  if (!e.target.value) { setCleaner2Id(''); setTeamSize(1); }
-                }}
-                className="mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm font-medium text-foreground"
-              >
-                <option value="">Assign later</option>
-                {cleaners.map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.full_name || c.email}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              Cleaner 2
-              <select
-                value={cleaner2Id}
-                disabled={!cleanerId}
-                onChange={(e) => { setCleaner2Id(e.target.value); setTeamSize(e.target.value ? 2 : 1); }}
-                className="mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm font-medium text-foreground disabled:opacity-50"
-              >
-                <option value="">None</option>
-                {cleaners.filter((c: any) => c.id !== cleanerId).map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.full_name || c.email}</option>
-                ))}
-              </select>
-            </label>
+            {team.map((id, i) => {
+              // Cleaner 2 always shows (greyed out until Cleaner 1 is picked).
+              // Cleaners 3 and 4 appear once the slot before them is filled.
+              if (i >= 2 && !id && !team[i - 1]) return null;
+              return (
+                <label key={i} className="block text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  {i === 0 ? 'Cleaner 1' : `Cleaner ${i + 1} (optional)`}
+                  <select
+                    value={id}
+                    disabled={i > 0 && !cleanerId}
+                    onChange={(e) => pickCleaner(i, e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm font-medium text-foreground disabled:opacity-50"
+                  >
+                    <option value="">{i === 0 ? 'Assign later' : 'None'}</option>
+                    {cleaners.filter((c: any) => !team.some((other, j) => j !== i && other === c.id)).map((c: any) => (
+                      <option key={c.id} value={c.id}>{c.full_name || c.email}</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
           </div>
           <p className="-mt-2 text-[11px] text-muted-foreground">
-            Both cleaners get the job text and have to accept it, same as the Schedule does.
-            {cleaner2Id && !hoursEdited ? ` Time on site halved to ${hours} hrs for the pair.` : ''}
+            {teamCount > 2 ? 'Every cleaner gets' : 'Both cleaners get'} the job text and have to accept it, same as the Schedule does.
+            {teamCount === 2 && !hoursEdited ? ` Time on site halved to ${hours} hrs for the pair.` : ''}
+            {teamCount > 2 && !hoursEdited ? ` Time on site split to ${hours} hrs for the ${teamCount} of them.` : ''}
           </p>
 
           <label className="flex items-center gap-2 text-sm font-semibold text-foreground">

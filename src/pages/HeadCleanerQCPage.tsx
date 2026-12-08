@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardCheck, Loader2, ChevronRight, MapPin, Calendar } from 'lucide-react';
 import { format } from 'date-fns';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 
 type CompletedJob = {
   id: string;
@@ -11,6 +12,8 @@ type CompletedJob = {
   status: string;
   cleaner_1_id: string | null;
   cleaner_2_id: string | null;
+  cleaner_3_id: string | null;
+  cleaner_4_id: string | null;
   properties?: { property_name: string | null; address: string | null } | null;
   qc_status?: 'pending' | 'audited';
   cleaner_names?: string[];
@@ -25,7 +28,7 @@ export default function HeadCleanerQCPage() {
       const { data: completed, error } = await supabase
         .from('jobs')
         .select(
-          'id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, properties(property_name, address)'
+          'id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address)'
         )
         .eq('status', 'completed')
         .order('scheduled_date', { ascending: false })
@@ -46,8 +49,7 @@ export default function HeadCleanerQCPage() {
       // Fetch cleaner names
       const cleanerIds = new Set<string>();
       (completed ?? []).forEach((j: any) => {
-        if (j.cleaner_1_id) cleanerIds.add(j.cleaner_1_id);
-        if (j.cleaner_2_id) cleanerIds.add(j.cleaner_2_id);
+        jobCleanerIds(j).forEach((id) => cleanerIds.add(id));
       });
 
       const profileMap: Record<string, string> = {};
@@ -64,8 +66,7 @@ export default function HeadCleanerQCPage() {
       return (completed ?? []).map((j: any) => ({
         ...j,
         qc_status: auditedSet.has(j.id) ? 'audited' : 'pending',
-        cleaner_names: [j.cleaner_1_id, j.cleaner_2_id]
-          .filter(Boolean)
+        cleaner_names: jobCleanerIds(j)
           .map((id: string) => profileMap[id] || 'Unknown'),
       })) as CompletedJob[];
     },
