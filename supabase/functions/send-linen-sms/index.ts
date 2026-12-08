@@ -1,3 +1,23 @@
+// ── ALL OUTGOING TEXTS ARE OFF (BJ, 8 Dec 2026: "stop all messages") ──────────
+// Any POST to Twilio's Messages API from this function is swallowed and logged,
+// and the caller is told it worked so the rest of the flow carries on. Login
+// codes (request-login-otp, request-quote-otp, request-linen-otp,
+// client-magic-login, send-staff-magic-link) are NOT blocked, so nobody is
+// locked out. To turn texts back on, only with BJ's say-so: set the secret
+// SMS_ENABLED=true for the project. No redeploy needed.
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input: Request | URL | string, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    if (Deno.env.get('SMS_ENABLED') !== 'true' && method === 'POST' && url.includes('api.twilio.com') && url.includes('/Messages')) {
+      console.log('[SMS OFF] text not sent');
+      return Promise.resolve(new Response(JSON.stringify({ sid: 'SMS_DISABLED', status: 'blocked' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    return realFetch(input, init);
+  };
+}
+
 /**
  * send-linen-sms
  *
