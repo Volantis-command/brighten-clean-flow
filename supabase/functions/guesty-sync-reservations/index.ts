@@ -379,12 +379,23 @@ Deno.serve(async (req) => {
   // the same day while a 10:00 Sydney checkout is 23:00 UTC the day before —
   // slice either one and the two sides of this comparison stop lining up.
   const arrivalDays = new Set<string>();
+  const arrivalDaysByListing = new Map<string, string[]>();
   for (const a of arrivalRes) {
     if (!isConfirmedGuestyStay(a.status ?? '')) continue;
     const lid = a.listingId ? String(a.listingId) : (a.listing?._id ? String(a.listing._id) : null);
     const day = localParts(a.checkIn)?.date;
-    if (lid && day) arrivalDays.add(`${lid}|${day}`);
+    if (lid && day) {
+      arrivalDays.add(`${lid}|${day}`);
+      const days = arrivalDaysByListing.get(lid) ?? [];
+      days.push(day);
+      arrivalDaysByListing.set(lid, days);
+    }
   }
+  for (const days of arrivalDaysByListing.values()) days.sort();
+  // The next guest in on or after the clean. Null = nobody in the window,
+  // which is what the cleaner's cushions question needs to know.
+  const nextArrival = (lid: string | null, from: string): string | null =>
+    (lid && arrivalDaysByListing.get(lid)?.find((d) => d >= from)) || null;
 
   const results: Result[] = [];
   const backToBacks: string[] = [];
@@ -420,7 +431,7 @@ Deno.serve(async (req) => {
     // external refs array. limit(1) over an ordered select rather than
     // maybeSingle(), because maybeSingle() throws on pre-existing duplicates
     // and the old Hostaway code swallowed that and made another one.
-    const JOB_COLS = 'id, status, scheduled_date, scheduled_time, property_id, source, source_external_refs, source_turnover_key, flags_source, is_back_to_back';
+    const JOB_COLS = 'id, status, scheduled_date, scheduled_time, property_id, source, source_external_refs, source_turnover_key, flags_source, is_back_to_back, next_checkin_date';
     const { data: byId, error: byIdErr } = await sb
       .from('jobs').select(JOB_COLS)
       .eq('guesty_reservation_id', reservationId)
@@ -499,6 +510,7 @@ Deno.serve(async (req) => {
     // hard finish time rather than a whole day, which changes how the job is
     // staffed and how late it can start.
     const backToBack = !!listingId && arrivalDays.has(`${listingId}|${scheduledDate}`);
+    const nextCheckin = nextArrival(listingId, scheduledDate);
     if (backToBack) backToBacks.push(`${property.property_name} ${scheduledDate}`);
     const notes = [
       backToBack ? 'BACK TO BACK - guest checking in the same day. Must be finished and guest-ready on time.' : '',
@@ -586,12 +598,13 @@ Deno.serve(async (req) => {
       // an admin ticked by hand.
       const flagsAreOurs = String(existingJob.flags_source ?? 'auto') !== 'manual';
       const b2bChanged = flagsAreOurs && !!existingJob.is_back_to_back !== backToBack;
+      const nextInChanged = (existingJob.next_checkin_date ?? null) !== nextCheckin;
 
       // b2bChanged belongs in this guard. Without it the flag is only ever
       // written on a run where the date, time or refs also moved — which for
       // a booking that was already synced is never, so the first guest to
       // book the turnaround day would silently stay unflagged.
-      if (!dateChanged && !timeChanged && !shouldRevive && !refsChanged && !adoptedManual && !b2bChanged) {
+      if (!dateChanged && !timeChanged && !shouldRevive && !refsChanged && !adoptedManual && !b2bChanged && !nextInChanged) {
         results.push({ reservation_id: reservationId, listing_id: listingId, checkout_date: scheduledDate, property_name: property.property_name, guest_name: guestName, status: 'no_op_unchanged', job_id: existingJob.id });
         continue;
       }
@@ -601,6 +614,8 @@ Deno.serve(async (req) => {
         source_external_refs: refs,
         source_synced_at: new Date().toISOString(),
         guesty_reservation_id: reservationId,
+        // A fact from the booking system, not an office decision: always refresh.
+        next_checkin_date: nextCheckin,
       };
       // Time, hours and notes are set ONCE, when the sync creates the job, and
       // never again. 2 Dec 2026: a run reset Elysian 6 Dec from the 3.75h BJ
@@ -665,6 +680,7 @@ Deno.serve(async (req) => {
         notes,
         is_back_to_back: backToBack,
         flags_source: 'auto',
+        next_checkin_date: nextCheckin,
         price_ex_gst: priceExGst,
         price_inc_gst: priceIncGst,
         // Must be set on CREATE as well as update. A null duration does not

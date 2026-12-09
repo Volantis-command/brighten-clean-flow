@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ArrowLeft, Clock, MapPin, Navigation, Key, ClipboardList, Users, Package, StickyNote, ChevronDown, ChevronUp, Phone, BedDouble, Check } from 'lucide-react';
+import { ArrowLeft, Clock, MapPin, Navigation, Key, Users, Package, StickyNote, ChevronDown, ChevronUp, Phone, BedDouble, Check } from 'lucide-react';
 import { format } from 'date-fns';
 import { jobLabel } from '@/lib/jobLabel';
 import { supabase } from '@/integrations/supabase/client';
@@ -31,7 +31,6 @@ function openMaps(address: string) {
 export default function PreClockOnView({ job, property, profiles, onClockOn, clockingOn, clientPhone }: Props) {
   const navigate = useNavigate();
   const [accessOpen, setAccessOpen] = useState(true);
-  const [instructionsOpen, setInstructionsOpen] = useState(true);
   const [onRouteAt, setOnRouteAt] = useState<string | null>(job.on_route_at || null);
   const [markingOnRoute, setMarkingOnRoute] = useState(false);
 
@@ -44,7 +43,7 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
       setOnRouteAt(ts);
       toast.success('Client knows you are on the way.');
     } catch (e: any) {
-      toast.error(e.message || 'Could not update — try again.');
+      toast.error(e.message || 'Could not update. Try again.');
     } finally {
       setMarkingOnRoute(false);
     }
@@ -112,7 +111,7 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
             {onRouteAt ? (
               <div className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm font-bold">
                 <Check className="w-4 h-4" />
-                Client notified — you marked on the way at {format(new Date(onRouteAt), 'h:mm a')}
+                Client notified. You marked on the way at {format(new Date(onRouteAt), 'h:mm a')}
               </div>
             ) : (
               <Button
@@ -240,7 +239,7 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
                 {linenRequired === false && (
                   <div className="space-y-0.5">
                     <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Linen</p>
-                    <p className="text-sm text-foreground">Host provides linen — check the storage location</p>
+                    <p className="text-sm text-foreground">Host provides linen. Check the storage location</p>
                   </div>
                 )}
 
@@ -302,22 +301,22 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
             {address ? (
               <p className="text-sm text-muted-foreground">{address}</p>
             ) : (
-              <p className="text-sm text-muted-foreground italic">No address on file — contact admin</p>
+              <p className="text-sm text-muted-foreground italic">No address on file. Contact admin</p>
             )}
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {address && (
                 <Button
                   variant="outline"
-                  className="flex-1 h-12 rounded-xl gap-2 font-bold"
+                  className={`h-12 min-w-0 rounded-xl gap-2 px-2 font-bold ${clientPhone ? '' : 'col-span-2'}`}
                   onClick={() => openMaps(address)}
                 >
-                  <Navigation className="h-4 w-4" /> Open in Maps
+                  <Navigation className="h-4 w-4 shrink-0" /> <span className="truncate">Open in Maps</span>
                 </Button>
               )}
               {clientPhone && (
-                <Button variant="outline" className="h-12 rounded-xl gap-2 font-bold shrink-0" asChild>
+                <Button variant="outline" className={`h-12 min-w-0 rounded-xl gap-2 px-2 font-bold ${address ? '' : 'col-span-2'}`} asChild>
                   <a href={`tel:${clientPhone}`}>
-                    <Phone className="h-4 w-4" /> Call Client
+                    <Phone className="h-4 w-4 shrink-0" /> <span className="truncate">Call client</span>
                   </a>
                 </Button>
               )}
@@ -349,11 +348,12 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
                   if (property?.alarm_code) codeRows.push({ label: 'Alarm code', value: property.alarm_code });
                   const hasAnyCodes = codeRows.length > 0;
                   const hasNotes = !!property?.access_notes;
+                  const parking = typeof property?.parking_instructions === 'string' ? property.parking_instructions.trim() : '';
 
-                  if (!hasAnyCodes && !hasNotes) {
+                  if (!hasAnyCodes && !hasNotes && !parking) {
                     return (
                       <p className="text-sm text-muted-foreground italic">
-                        No access info on file — contact admin
+                        No access info on file. Contact admin
                       </p>
                     );
                   }
@@ -370,6 +370,14 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
                           </span>
                         </div>
                       ))}
+                      {parking && (
+                        <div className={hasAnyCodes ? 'pt-3 border-t border-border' : ''}>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                            Parking
+                          </p>
+                          <p className="text-sm text-foreground whitespace-pre-wrap">{parking}</p>
+                        </div>
+                      )}
                       {hasNotes && (
                         <div className={hasAnyCodes ? 'pt-3 border-t border-border' : ''}>
                           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
@@ -378,106 +386,6 @@ export default function PreClockOnView({ job, property, profiles, onClockOn, clo
                           <p className="text-sm text-foreground whitespace-pre-wrap">{property.access_notes}</p>
                         </div>
                       )}
-                    </>
-                  );
-                })()}
-              </div>
-            </CollapsibleContent>
-          </Card>
-        </Collapsible>
-
-        {/* Special Instructions */}
-        <Collapsible open={instructionsOpen} onOpenChange={setInstructionsOpen}>
-          <Card className="border-border">
-            <CollapsibleTrigger className="w-full">
-              <CardContent className="p-4 flex items-center justify-between">
-                <span className="font-bold text-foreground flex items-center gap-2">
-                  <ClipboardList className="h-4 w-4" /> 📋 Cleaning Instructions
-                </span>
-                {instructionsOpen ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-              </CardContent>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="px-4 pb-4 space-y-4">
-                {(() => {
-                  // Aggregate all instruction fields the property might have.
-                  // Each is either a free-text note or absent. Displayed as
-                  // labelled blocks so the cleaner doesn't miss any.
-                  const blocks: { label: string; body: string }[] = [];
-                  const p = property as any;
-                  // Coerce every field to a printable string. Some property
-                  // columns are jsonb on prod (e.g. some notes fields can
-                  // be arrays/objects from older intake flows). Rendering
-                  // an object directly in JSX throws React #31 "objects are
-                  // not valid as a React child" — that crashed cleaner
-                  // mobile after PR #107. asStr keeps everything safe.
-                  const asStr = (v: any): string | null => {
-                    if (v == null) return null;
-                    if (typeof v === 'string') return v.trim() || null;
-                    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-                    try { return JSON.stringify(v); } catch { return null; }
-                  };
-                  const push = (label: string, raw: any) => {
-                    const body = asStr(raw);
-                    if (body) blocks.push({ label, body });
-                  };
-                  push('Parking', p?.parking_instructions);
-                  push('Guest access notes', p?.guest_access_notes);
-                  push('Special instructions', p?.special_instructions);
-                  push('Host preferences', p?.host_preferences);
-                  push('Focus areas', p?.focus_areas);
-                  push('Skip / don’t clean', p?.skip_areas);
-                  push('Client preferences', p?.preferences_notes);
-                  push('Product restrictions', p?.product_restrictions);
-                  push('Pets', p?.pet_situation);
-                  if (p?.pet_notes && p.pet_notes !== p.pet_situation) {
-                    push('Pet notes', p?.pet_notes);
-                  }
-                  push('Neighbours', p?.neighbour_notes);
-                  push('Bins', p?.bin_details);
-                  if (p?.guest_wifi) blocks.push({ label: 'Wi-Fi (cleaner can verify)', body: p.guest_wifi });
-                  if (p?.amenities_notes) blocks.push({ label: 'Amenities notes', body: p.amenities_notes });
-                  // Per-room notes from the property passport — kitchen,
-                  // bathroom, bedrooms, living, etc.
-                  const roomNotes = p?.room_notes;
-                  if (roomNotes && typeof roomNotes === 'object') {
-                    for (const [room, body] of Object.entries(roomNotes)) {
-                      if (typeof body === 'string' && body.trim()) {
-                        blocks.push({ label: `${room} notes`, body: body });
-                      }
-                    }
-                  }
-                  // Structural flags only render if they tell the cleaner
-                  // something they should know (a property HAS a garage or
-                  // outdoor area, vs. doesn't).
-                  const features: string[] = [];
-                  if (p?.has_garage) features.push('Garage');
-                  if (p?.has_outdoor_area) features.push('Outdoor area');
-                  if (typeof p?.linen_sets === 'number' && p.linen_sets > 0) features.push(`${p.linen_sets} linen set${p.linen_sets > 1 ? 's' : ''}`);
-                  if (p?.linen_provided) features.push('Linen provided');
-                  if (p?.amenities_restock) features.push('Amenities to restock');
-                  if (features.length > 0) {
-                    blocks.push({ label: 'Property features', body: features.join(' · ') });
-                  }
-
-                  if (blocks.length === 0) {
-                    return (
-                      <p className="text-sm text-muted-foreground italic">
-                        No cleaning instructions for this property
-                      </p>
-                    );
-                  }
-
-                  return (
-                    <>
-                      {blocks.map((block) => (
-                        <div key={block.label} className="space-y-1">
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                            {block.label}
-                          </p>
-                          <p className="text-sm text-foreground whitespace-pre-wrap">{block.body}</p>
-                        </div>
-                      ))}
                     </>
                   );
                 })()}

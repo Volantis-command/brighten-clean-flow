@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ReportEmailSetting } from '@/components/clients/ReportEmailSetting';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -545,6 +546,7 @@ export default function ClientDetailPage() {
                     />
                   </button>
                 </div>
+                <ReportEmailSetting profile={data.profile} onSaved={refreshAll} />
               </div>
 
               {weeklyInvoice && (() => {

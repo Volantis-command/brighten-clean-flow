@@ -446,7 +446,7 @@ export default function ActiveJobView({ job, staff, property, onComplete, blockC
       {/* Photos */}
       <div>
         <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wide mb-3">
-          Photos (optional)
+          Issues
         </h3>
         <div className="grid grid-cols-3 gap-2 mb-3">
           {PHOTO_ROOMS.map((room) => (

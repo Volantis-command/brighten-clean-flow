@@ -191,6 +191,7 @@ Deno.serve(async (req) => {
 
   // room + date -> the confirmed arrivals that day.
   const arrivals = new Map<string, ReslyReservation[]>();
+  const arrivalDaysByRoom = new Map<string, string[]>();
   for (const r of checkins) {
     if (!isConfirmedReslyStay(r.status)) continue;
     if (!r.roomId || !r.checkIn) continue;
@@ -198,7 +199,15 @@ Deno.serve(async (req) => {
     const list = arrivals.get(k) ?? [];
     list.push(r);
     arrivals.set(k, list);
+    const days = arrivalDaysByRoom.get(String(r.roomId)) ?? [];
+    days.push(r.checkIn);
+    arrivalDaysByRoom.set(String(r.roomId), days);
   }
+  for (const days of arrivalDaysByRoom.values()) days.sort();
+  // The next guest in on or after a checkout. Null = nobody in the window,
+  // which is what the cleaner's cushions question needs to know.
+  const nextArrival = (room: string | null, from: string): string | null =>
+    (room && arrivalDaysByRoom.get(room)?.find((d) => d >= from)) || null;
 
   const results: Result[] = [];
   const JOB_COLS = 'id, status, scheduled_date, scheduled_time, property_id, source, source_external_refs, source_turnover_key, flags_source, is_back_to_back, is_owner_stay';
@@ -281,6 +290,7 @@ Deno.serve(async (req) => {
 
     const nextIn = arrivals.get(`${roomId}|${checkoutDate}`) ?? [];
     const backToBack = nextIn.length > 0;
+    const nextCheckin = nextArrival(roomId, checkoutDate);
     const ownerStay = nextIn.some((a) => isOwnerBooking(a.agentId));
 
     if (!existingJob && checkoutDate < todayPlusDays(0)) {
@@ -309,6 +319,8 @@ Deno.serve(async (req) => {
         source_turnover_key: turnoverKey,
         source_external_refs: refs,
         source_synced_at: new Date().toISOString(),
+        // A fact from the booking system, not an office decision: always refresh.
+        next_checkin_date: nextCheckin,
       };
       // A human flag beats a computed one. Without this check the nightly run
       // quietly undoes whatever an admin ticked on the job.
@@ -364,6 +376,7 @@ Deno.serve(async (req) => {
       is_back_to_back: backToBack,
       is_owner_stay: ownerStay,
       flags_source: 'auto',
+      next_checkin_date: nextCheckin,
       // Must be set on CREATE as well as update: a null duration is not shown
       // as blank, the app falls back to a generic 1.5 hours and the job
       // displays a confident wrong number.

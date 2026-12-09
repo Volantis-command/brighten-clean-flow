@@ -108,7 +108,8 @@ export interface ClientFeedbackItem {
 
 /** Notes the cleaner still has to answer before finishing this job. */
 export function outstandingItems(items: JobFeedbackItem[] | undefined | null): JobFeedbackItem[] {
-  return (items || []).filter((i) => !i.this_job_outcome);
+  // Every-clean notes are standing instructions, shown but never ticked (BJ, 9 Dec).
+  return (items || []).filter((i) => !i.this_job_outcome && i.category !== 'every_clean');
 }
 
 /** Plain-words status for the client. No cleaner excuses: those go to the office. */

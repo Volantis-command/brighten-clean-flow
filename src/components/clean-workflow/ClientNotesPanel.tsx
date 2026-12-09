@@ -37,7 +37,8 @@ interface Props {
 
 /**
  * The client's notes for this clean, at the top of the cleaner's screen.
- * Every note has to be answered Done or Couldn't do before the job can finish.
+ * One-off notes have to be answered Done or Couldn't do before the job can finish.
+ * Every-clean notes are standing instructions: shown, never ticked.
  */
 export default function ClientNotesPanel({ jobId, interactive }: Props) {
   const { data: items = [], isLoading } = useJobClientFeedback(jobId);
@@ -101,6 +102,7 @@ function NoteRow({ item, jobId, interactive }: { item: JobFeedbackItem; jobId: s
   };
 
   const outcome = item.this_job_outcome;
+  const tickable = interactive && item.category !== 'every_clean';
 
   return (
     <li className={cn(
@@ -140,7 +142,7 @@ function NoteRow({ item, jobId, interactive }: { item: JobFeedbackItem; jobId: s
         </p>
       )}
 
-      {interactive && reasonOpen && (
+      {tickable && reasonOpen && (
         <div className="space-y-2">
           <Textarea
             autoFocus
@@ -158,7 +160,7 @@ function NoteRow({ item, jobId, interactive }: { item: JobFeedbackItem; jobId: s
         </div>
       )}
 
-      {interactive && !reasonOpen && (
+      {tickable && !reasonOpen && (
         <div className="flex gap-2">
           <Button
             size="sm"

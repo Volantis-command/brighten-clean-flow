@@ -33,14 +33,14 @@ const item = (over: Partial<JobFeedbackItem>): JobFeedbackItem => ({
 });
 
 describe('outstandingItems', () => {
-  it('counts only notes not yet answered on this job', () => {
+  it('counts only one-off notes not yet answered on this job', () => {
     const items = [
       item({ id: 'a' }),
       item({ id: 'b', this_job_outcome: 'done' }),
       item({ id: 'c', this_job_outcome: 'not_done', this_job_note: 'no key' }),
       item({ id: 'd', category: 'every_clean' }),
     ];
-    expect(outstandingItems(items).map((i) => i.id)).toEqual(['a', 'd']);
+    expect(outstandingItems(items).map((i) => i.id)).toEqual(['a']);
   });
 
   it('copes with no data', () => {

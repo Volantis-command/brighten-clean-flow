@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { format, differenceInMinutes } from "date-fns";
 import { CheckCircle2, Minus, X, Printer, AlertTriangle, ArrowLeft } from "lucide-react";
 import { Logo } from '@/components/Logo';
-import { buildChecklist } from '@/lib/cleanChecklist';
+import { buildChecklist, RETIRED_LABELS } from '@/lib/cleanChecklist';
 import ClientFeedbackForm from '@/components/client-feedback/ClientFeedbackForm';
 import { jobCleanerIds } from '@/lib/jobCleaners';
 
@@ -12,7 +12,8 @@ import { jobCleanerIds } from '@/lib/jobCleaners';
 // before that change only have the item key. Harvest the real question text
 // (and the canonical room order) from a "maximal" checklist once — labels and
 // ordering don't depend on the property, only which items appear do.
-const GUIDED_LABELS: Record<string, string> = {};
+// Retired questions first, so the live wording wins for any key still asked.
+const GUIDED_LABELS: Record<string, string> = { ...RETIRED_LABELS };
 const GUIDED_ORDER: string[] = [];
 {
   const maximal = buildChecklist(
@@ -201,11 +202,15 @@ export default function CleanReportPage() {
 
   // Photos grouped by room
   const photosByRoom: Record<string, any[]> = {};
-  (photos || []).forEach((p: any) => {
-    const room = p.room_label || "General";
-    if (!photosByRoom[room]) photosByRoom[room] = [];
-    photosByRoom[room].push(p);
-  });
+  // Rooms in the order they were shot (the order the property was walked,
+  // TVs first), not alphabetical. Object keys keep insertion order.
+  [...(photos || [])]
+    .sort((a: any, b: any) => String(a.uploaded_at || '').localeCompare(String(b.uploaded_at || '')))
+    .forEach((p: any) => {
+      const room = p.room_label || "General";
+      if (!photosByRoom[room]) photosByRoom[room] = [];
+      photosByRoom[room].push(p);
+    });
 
   // Tick answers from the guided flow, room by room, in the order the property
   // is actually walked (JSONB key order is not the insertion order, so it has

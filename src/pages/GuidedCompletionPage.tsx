@@ -29,6 +29,7 @@ import GuidedCamera from '@/components/clean/GuidedCamera';
 import { enqueuePhoto, pendingPhotos, countPending, removePhoto, bumpAttempts, clearJob } from '@/lib/photoQueue';
 import SignaturePad from '@/components/clean-workflow/SignaturePad';
 import { buildChecklist, type ChecklistArea, type ChecklistItem } from '@/lib/cleanChecklist';
+import { jobCleanerIds } from '@/lib/jobCleaners';
 import { sendJobSms } from '@/lib/sendJobSms';
 import RoomReferenceSheet from '@/components/clean/RoomReferenceSheet';
 import { fetchRooms, isAirbnbProperty } from '@/lib/propertyRooms';
@@ -42,7 +43,7 @@ interface Draft {
   areaIdx: number;
   phase: Phase;
 }
-type Phase = 'intro' | 'gate' | 'photos' | 'checks' | 'recap' | 'handoff' | 'sign' | 'done';
+type Phase = 'intro' | 'gate' | 'photos' | 'checks' | 'handoff' | 'sign' | 'done';
 
 const key = (a: string, i: string) => `${a}.${i}`;
 const draftKey = (jobId: string) => `brightly-clean-draft-${jobId}`;
@@ -81,7 +82,7 @@ export default function GuidedCompletionPage() {
     queryFn: async () => {
       const { data: job } = await supabase
         .from('jobs')
-        .select('id, property_id, scheduled_date, status, cleaner_1_id, cleaner_2_id, clock_on, notes, linked_quote_id, properties(*)')
+        .select('id, property_id, scheduled_date, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, clock_on, notes, linked_quote_id, source, source_synced_at, next_checkin_date, properties(*)')
         .eq('id', jobId!)
         .single();
       const property: any = (job as any)?.properties ?? null;
@@ -110,8 +111,19 @@ export default function GuidedCompletionPage() {
   const areas: ChecklistArea[] = useMemo(() => {
     if (!data?.property) return [];
     const type = (data.property as any)?.clean_standard || (data.job as any)?.clean_type || 'Airbnb Turnover';
-    return buildChecklist(data.property, type, data.overrides as any);
+    const job: any = data.job;
+    return buildChecklist(data.property, type, data.overrides as any, {
+      cleanDate: job?.scheduled_date ?? null,
+      nextCheckinDate: job?.next_checkin_date ?? null,
+      // Only a job the booking sync has touched can say "nothing booked".
+      bookingsSynced: ['guesty', 'resly'].includes(String(job?.source)) && !!job?.source_synced_at,
+    });
   }, [data]);
+
+  // Only ask for a second signature when the job actually has a team.
+  const teamSize = useMemo(() => jobCleanerIds(data?.job).length, [data]);
+  // A team signs twice by default; one cleaner is never asked.
+  useEffect(() => { setSolo(teamSize <= 1); }, [teamSize]);
 
   // Photo reporting is for Airbnb turnovers only. The clean workflow never sends
   // a residential or deep clean here; this stops a direct link to the guided
@@ -269,9 +281,10 @@ export default function GuidedCompletionPage() {
       setPendingCount(c => c + 1);
       void flush();                                   // fire and forget
       if (itemIdx + 1 < livePhotos.length) setItemIdx(i => i + 1);
-      else { setItemIdx(0); setPhase(liveChecks.length ? 'checks' : 'recap'); }
+      else if (liveChecks.length) { setItemIdx(0); setPhase('checks'); }
+      else nextArea();
     } catch {
-      toast.error('Could not save that photo — try again');
+      toast.error('Could not save that photo. Try again');
     } finally {
       setSaving(false);
     }
@@ -283,7 +296,7 @@ export default function GuidedCompletionPage() {
     if (!area) return;
     setChecks(c => ({ ...c, [key(area.id, item.key)]: { answer: a, note, at: new Date().toISOString() } }));
     if (itemIdx + 1 < liveChecks.length) setItemIdx(i => i + 1);
-    else { setItemIdx(0); setPhase('recap'); }
+    else nextArea();
   };
 
   /* ── "Not in this property" — teaches the checklist, with an audit trail ── */
@@ -302,13 +315,16 @@ export default function GuidedCompletionPage() {
         created_by: me?.user?.id ?? null,
         job_id: jobId,
       }, { onConflict: 'property_id,area_id,item_key' });
-      toast.success(`Removed for this property — we won't ask again`);
+      toast.success(`Removed for this property. We won't ask again`);
     } catch {
       toast.error('Saved for this clean, but we could not remember it');
     }
     // Step past it without losing our place.
     if (item.kind === 'photo' && itemIdx >= livePhotos.length - 1) {
-      setItemIdx(0); setPhase(liveChecks.length ? 'checks' : 'recap');
+      if (liveChecks.length) { setItemIdx(0); setPhase('checks'); }
+      else nextArea();
+    } else if (item.kind === 'check' && itemIdx >= liveChecks.length - 1) {
+      nextArea();
     }
   };
 
@@ -317,7 +333,10 @@ export default function GuidedCompletionPage() {
       setAreaIdx(i => i + 1);
       setItemIdx(0);
       const nxt = areas[areaIdx + 1];
-      setPhase(nxt.gate ? 'gate' : 'handoff');
+      // Straight into the next room's camera: no "Start Bedroom" screen in
+      // between (BJ, 9 Dec: too many screens). The camera stays mounted, so
+      // it does not even restart. The floors pause still stops them.
+      setPhase(nxt.gate ? 'gate' : 'photos');
       window.scrollTo(0, 0);
     } else {
       setPhase('sign');
@@ -327,7 +346,9 @@ export default function GuidedCompletionPage() {
   const startArea = () => {
     if (!area) return;
     setItemIdx(0);
-    setPhase(livePhotos.length ? 'photos' : liveChecks.length ? 'checks' : 'recap');
+    if (livePhotos.length) setPhase('photos');
+    else if (liveChecks.length) setPhase('checks');
+    else nextArea();
   };
 
   /* ── Submit ── */
@@ -357,8 +378,8 @@ export default function GuidedCompletionPage() {
         if (still > 0) {
           toast.error(
             navigator.onLine
-              ? `${still} photo${still === 1 ? '' : 's'} still uploading — keep this open a moment`
-              : `You're offline. ${still} photo${still === 1 ? '' : 's'} will send when you get signal — your work is saved.`,
+              ? `${still} photo${still === 1 ? '' : 's'} still uploading. Keep this open a moment`
+              : `You're offline. ${still} photo${still === 1 ? '' : 's'} will send when you get signal. Your work is saved.`,
             { duration: 6000 },
           );
           setSubmitting(false);
@@ -385,7 +406,7 @@ export default function GuidedCompletionPage() {
       const sigs: any = {};
       if (sig1) sigs.cleaner_1 = { name: 'Cleaner 1', signature_data_url: sig1, signed_at: now };
       if (!solo && sig2) sigs.cleaner_2 = { name: 'Cleaner 2', signature_data_url: sig2, signed_at: now };
-      else if (solo) sigs.cleaner_2 = { name: 'N/A — solo clean', signature_data_url: '', signed_at: now };
+      else if (solo) sigs.cleaner_2 = { name: 'N/A, solo clean', signature_data_url: '', signed_at: now };
 
       const { error } = await supabase.from('jobs').update({
         completion_form_data: formData,
@@ -426,7 +447,7 @@ export default function GuidedCompletionPage() {
       }
       setPhase('done');
     } catch (e: any) {
-      toast.error(e.message || 'Could not submit — your work is saved, try again');
+      toast.error(e.message || 'Could not submit. Your work is saved, try again');
     } finally {
       setSubmitting(false);
     }
@@ -491,7 +512,7 @@ export default function GuidedCompletionPage() {
           {offline ? (
             <span className="flex items-center gap-1 text-[11px] font-bold text-amber-600">
               <CloudOff className="w-3.5 h-3.5" />
-              Offline — {pendingCount > 0 ? `${pendingCount} saved on your phone` : 'saved on your phone'}
+              Offline: {pendingCount > 0 ? `${pendingCount} saved on your phone` : 'saved on your phone'}
             </span>
           ) : pendingCount > 0 ? (
             <span className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
@@ -553,7 +574,7 @@ export default function GuidedCompletionPage() {
 
         {phase === 'checks' && area && (() => {
           const item = liveChecks[itemIdx];
-          if (!item) { setPhase('recap'); return null; }
+          if (!item) { nextArea(); return null; }
           return (
             <Stack>
               <p className="text-[11px] font-extrabold uppercase tracking-widest text-primary">
@@ -586,44 +607,13 @@ export default function GuidedCompletionPage() {
           );
         })()}
 
-        {phase === 'recap' && area && (
-          <Stack>
-            <CircleCheck className="w-8 h-8 text-primary" />
-            <h2 className="text-2xl font-extrabold text-foreground">{area.title} done</h2>
-            <p className="text-sm text-muted-foreground">
-              One last look before you move on — anything missed?
-            </p>
-            <div className="rounded-2xl border border-border bg-card divide-y divide-border">
-              {[...livePhotos, ...liveChecks].map(i => {
-                const a = i.kind === 'photo' ? (photos[key(area.id, i.key)] ? 'yes' : null) : checks[key(area.id, i.key)]?.answer;
-                return (
-                  <div key={i.kind + i.key} className="flex items-center gap-3 px-4 py-2.5">
-                    {a === 'yes' ? <Check className="w-4 h-4 text-primary shrink-0" />
-                      : a === 'na' ? <MinusCircle className="w-4 h-4 text-muted-foreground shrink-0" />
-                      : a === 'no' ? <X className="w-4 h-4 text-destructive shrink-0" />
-                      : <span className="w-4 h-4 rounded-full border-2 border-muted shrink-0" />}
-                    <span className="text-sm text-foreground">{i.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-            {referenceLink}
-            <Big onClick={nextArea}>
-              {areaIdx + 1 < areas.length ? <>Looks good — next room <ArrowRight className="w-5 h-5" /></> : <>Looks good — sign off <PenLine className="w-5 h-5" /></>}
-            </Big>
-            <button onClick={startArea} className="w-full text-sm font-bold text-muted-foreground underline">
-              Go back through {area.title}
-            </button>
-          </Stack>
-        )}
-
         {phase === 'sign' && (
           <Stack>
             <ShieldCheck className="w-8 h-8 text-primary" />
             <h2 className="text-2xl font-extrabold text-foreground">Sign off</h2>
             <p className="text-sm text-muted-foreground">
-              {new Date().toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
-              {' '}— recorded automatically.
+              {new Date().toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.
+              {' '}Recorded automatically.
             </p>
 
             <div className="space-y-2">
@@ -631,13 +621,15 @@ export default function GuidedCompletionPage() {
               <SignaturePad onEnd={setSig1} existingSignature={sig1 || undefined} />
             </div>
 
-            <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-              <input id="solo" type="checkbox" checked={solo} onChange={e => setSolo(e.target.checked)}
-                className="h-5 w-5 accent-[hsl(var(--primary))]" />
-              <label htmlFor="solo" className="text-sm font-semibold text-foreground">
-                I cleaned this on my own (no second cleaner)
-              </label>
-            </div>
+            {teamSize > 1 && (
+              <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <input id="solo" type="checkbox" checked={solo} onChange={e => setSolo(e.target.checked)}
+                  className="h-5 w-5 accent-[hsl(var(--primary))]" />
+                <label htmlFor="solo" className="text-sm font-semibold text-foreground">
+                  I cleaned this on my own (no second cleaner)
+                </label>
+              </div>
+            )}
 
             {!solo && (
               <div className="space-y-2">
@@ -649,7 +641,7 @@ export default function GuidedCompletionPage() {
             {pendingCount > 0 && (
               <p className="text-center text-xs font-semibold text-muted-foreground">
                 {offline
-                  ? `${pendingCount} photo${pendingCount === 1 ? '' : 's'} waiting for signal — they'll send automatically.`
+                  ? `${pendingCount} photo${pendingCount === 1 ? '' : 's'} waiting for signal. They'll send automatically.`
                   : `Uploading ${pendingCount} photo${pendingCount === 1 ? '' : 's'}…`}
               </p>
             )}
@@ -699,7 +691,7 @@ export default function GuidedCompletionPage() {
         <Sheet>
           <Trash2 className="w-6 h-6 text-destructive" />
           <h3 className="mt-2 text-lg font-extrabold text-foreground">
-            Remove "{confirmRemove.label.split('—')[0].trim()}" for {propName}?
+            Remove "{confirmRemove.label.split(/[—:?(]/)[0].trim()}" for {propName}?
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">
             Only do this if it genuinely isn't in this property. We'll stop asking for it here,

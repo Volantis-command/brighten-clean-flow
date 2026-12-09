@@ -47,7 +47,9 @@ describe('ClientNotesPanel', () => {
     expect(screen.getByText('Lock the balcony door')).toBeTruthy();
     expect(screen.getByText(/from the 13 Nov clean/)).toBeTruthy();
     expect(screen.getByText(/Jess\): Oven still hot/)).toBeTruthy();
-    expect(screen.getByText('2 to tick')).toBeTruthy();
+    expect(screen.getByText('1 to tick')).toBeTruthy();
+    // Every-clean notes are read-only: one Done button, for the one-off note.
+    expect(screen.getAllByText('Done')).toHaveLength(1);
   });
 
   it('read-only before clock on: no tick buttons', async () => {
