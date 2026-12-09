@@ -16,6 +16,7 @@ import { TimeSelect } from '@/components/ui/time-select';
 import { Label } from '@/components/ui/label';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { ReportLinkButtons } from '@/components/reports/ReportLinkButtons';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -1346,6 +1347,14 @@ export default function JobDetailPage() {
         onOpenChange={setShowExtraPhotos}
         photos={extraTimePhotos}
       />
+
+      {role === 'admin' && (job.status === 'completed' || job.status === 'complete') && (job as any).report_token && (
+        <Card>
+          <CardContent className="pt-6">
+            <ReportLinkButtons token={(job as any).report_token} propertyName={property?.property_name} />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Before & After Photos — Admin only, completed jobs */}
       {role === 'admin' && (job.status === 'completed' || job.status === 'complete') && (

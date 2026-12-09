@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { LayoutDashboard, Calendar, Bot, Users, Settings, UserCircle, User, ClipboardList, Inbox, Sparkles, ClipboardCheck, MapPin, DollarSign, Package, LayoutGrid, X, Flame, CalendarClock, CheckCheck, Calculator } from 'lucide-react';
+import { LayoutDashboard, Calendar, Bot, Users, Settings, UserCircle, User, ClipboardList, Inbox, Sparkles, ClipboardCheck, MapPin, DollarSign, Package, LayoutGrid, X, Flame, CalendarClock, CheckCheck, Calculator, FileText } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAlertsData } from '@/hooks/useAlertsData';
 import { Logo } from '@/components/Logo';
@@ -20,6 +20,7 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['admin', 'head_cleaner', 'cleaner'] },
   { label: 'My Jobs', path: '/my-jobs', icon: ClipboardList, roles: ['admin', 'head_cleaner', 'cleaner'] },
   { label: 'Schedule', path: '/schedule', icon: Calendar, roles: ['admin', 'head_cleaner', 'cleaner'] },
+  { label: 'Reports', path: '/reports', icon: FileText, roles: ['admin', 'head_cleaner'] },
   { label: 'My Hub', path: '/profile', icon: User, roles: ['head_cleaner', 'cleaner'] },
   { label: 'Map', path: '/map', icon: MapPin, roles: ['admin', 'head_cleaner'] },
   { label: 'Quality (QC)', path: '/qc', icon: ClipboardCheck, roles: ['admin', 'head_cleaner'] },

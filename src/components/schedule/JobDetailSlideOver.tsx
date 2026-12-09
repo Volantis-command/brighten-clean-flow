@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getStatusColor, getAcceptanceIcon } from './CalendarStatusColors';
 import { toast } from 'sonner';
+import { ReportLinkButtons } from '@/components/reports/ReportLinkButtons';
 import { cn } from '@/lib/utils';
 import type { ScheduleJob } from '@/hooks/useScheduleJobs';
 import { format } from 'date-fns';
@@ -77,6 +78,7 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   // is set, so opening the panel changed the hook count between renders, which
   // is React error #310 (the 9 Aug black-screen crash).
   const [approving, setApproving] = useState<null | 'approve' | 'request_change'>(null);
+  const [overriding, setOverriding] = useState<string | null>(null);
 
   if (!job) return null;
 
@@ -307,7 +309,6 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   // Saying yes on a cleaner's behalf. The offer is not the work: somebody who
   // turned up and cleaned but never tapped the SMS would otherwise leave this
   // job amber forever, with nothing downstream able to move.
-  const [overriding, setOverriding] = useState<string | null>(null);
   const handleMarkAccepted = async (cleanerId: string, cleanerName: string) => {
     setOverriding(cleanerId);
     try {
@@ -563,6 +564,10 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
                 Mark done, then close it off
               </button>
             </div>
+          )}
+
+          {(job.status === 'completed' || job.status === 'complete') && (
+            <ReportLinkButtons token={(job as any).report_token} propertyName={(job as any).properties?.property_name} />
           )}
 
           {/* Close off — one tick that means nothing else is owed on this clean */}
