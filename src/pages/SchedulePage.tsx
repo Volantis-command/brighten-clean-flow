@@ -24,6 +24,7 @@ import { useXeroInvoiceSync } from '@/hooks/useXeroInvoiceSync';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 export default function SchedulePage() {
   const { role, user } = useAuth();
@@ -31,6 +32,9 @@ export default function SchedulePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = role === 'admin' || role === 'head_cleaner';
   useXeroInvoiceSync();
+  // On a phone the week view shows 3 days from the selected date. Seven
+  // columns made each clean a sliver too thin to read or tap (BJ, 14 Dec 2026).
+  const isPhone = useIsMobile();
 
   const { jobs, isLoading, nameMap, acceptancesByJob, acceptancesFailed, invalidate } = useScheduleJobs();
 
@@ -53,7 +57,8 @@ export default function SchedulePage() {
     if (wantedView && ['agenda', 'day', 'week', 'month'].includes(wantedView)) return wantedView as CalendarView;
     const saved = localStorage.getItem('schedule-view');
     const isPhone = window.matchMedia('(max-width: 639px)').matches;
-    if (isPhone && (!saved || saved === 'week' || saved === 'month')) return 'agenda';
+    // Week is now a 3-day view on a phone, so it can stay; month is still too cramped.
+    if (isPhone && (!saved || saved === 'month')) return 'agenda';
     return (saved as CalendarView) || 'week';
   });
   // A link can land on a specific day: /schedule?date=2026-10-23&view=day
@@ -93,7 +98,9 @@ export default function SchedulePage() {
       switch (view) {
         case 'agenda': return dir === 'next' ? addDays(d, 14) : subDays(d, 14);
         case 'day': return dir === 'next' ? addDays(d, 1) : subDays(d, 1);
-        case 'week': return dir === 'next' ? addWeeks(d, 1) : subWeeks(d, 1);
+        case 'week':
+          if (isPhone) return dir === 'next' ? addDays(d, 3) : subDays(d, 3);
+          return dir === 'next' ? addWeeks(d, 1) : subWeeks(d, 1);
         case 'month': return dir === 'next' ? addMonths(d, 1) : subMonths(d, 1);
       }
     });
@@ -103,14 +110,22 @@ export default function SchedulePage() {
     switch (view) {
       case 'agenda': return `${format(selectedDate, 'd MMM')} – ${format(addDays(selectedDate, 13), 'd MMM yyyy')}`;
       case 'day': return format(selectedDate, 'EEEE, d MMMM yyyy');
-      case 'week': return format(selectedDate, 'MMMM yyyy');
+      case 'week':
+        if (isPhone) {
+          const end = addDays(selectedDate, 2);
+          return format(selectedDate, 'MMM') === format(end, 'MMM')
+            ? `${format(selectedDate, 'd')}–${format(end, 'd MMM')}`
+            : `${format(selectedDate, 'd MMM')} – ${format(end, 'd MMM')}`;
+        }
+        return format(selectedDate, 'MMMM yyyy');
       case 'month': return format(selectedDate, 'MMMM yyyy');
     }
   };
 
   const handleDateClick = (date: Date) => {
     setSelectedDate(date);
-    if (view === 'month') setView('day');
+    // A day header on the phone's 3-day view opens that day on its own.
+    if (view === 'month' || (view === 'week' && isPhone)) setView('day');
   };
 
   const handleJobClick = (job: ScheduleJob) => {
@@ -323,7 +338,7 @@ export default function SchedulePage() {
             <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
           </button>
 
-          <CalendarViewToggle view={view} onChange={setView} />
+          <CalendarViewToggle view={view} onChange={setView} threeDay={isPhone} />
           <StatusFilter value={statusFilter} onChange={handleStatusChange} />
 
           <button
@@ -348,7 +363,7 @@ export default function SchedulePage() {
         {/* The numbers, one quiet line. Scrolls sideways rather than wrapping
             and stealing a second row from the calendar. */}
         <div className="shrink-0 overflow-x-auto">
-          <ScheduleStatsBar view={view} date={selectedDate} jobs={filteredJobs} />
+          <ScheduleStatsBar view={view} date={selectedDate} jobs={filteredJobs} threeDay={isPhone} />
         </div>
 
         {/* Calendar body: the one part of this page that moves. */}
@@ -394,6 +409,7 @@ export default function SchedulePage() {
                 onAddJob={handleAddJob}
                 onJobDrop={handleJobDrop}
                 timeOffByDate={timeOffByDate}
+                dayCount={isPhone ? 3 : 7}
               />
             )}
             {view === 'month' && (

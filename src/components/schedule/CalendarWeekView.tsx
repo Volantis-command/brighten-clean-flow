@@ -11,6 +11,7 @@ import { jobClosure } from '@/lib/jobClosure';
 import { ClosedTick, ActionChip, CLOSED_BG, CLOSED_BORDER, CLOSED_TEXT } from './ClosedTick';
 import type { DayOff } from '@/hooks/useTimeOff';
 import { TimeOffChips } from './TimeOffChips';
+import { TurnoverMarks, turnoverFlags, OWNER_LABEL, B2B_LABEL } from './TurnoverMarks';
 
 interface CalendarWeekViewProps {
   date: Date;
@@ -23,6 +24,9 @@ interface CalendarWeekViewProps {
   onJobDrop?: (job: ScheduleJob, newDate: string, newTime?: string) => void;
   /** Who is off, by date. The day is marked so nobody books into it. */
   timeOffByDate?: Record<string, DayOff[]>;
+  /** 7 for the normal Mon-Sun week. 3 on a phone, starting at `date`, so
+   *  each clean is wide enough to read and tap (BJ, 14 Dec 2026). */
+  dayCount?: 7 | 3;
 }
 
 const DAY_START = 6;      // 6am
@@ -109,9 +113,12 @@ function formatHour(hour: number): string {
   return `${hour - 12} PM`;
 }
 
-export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobClick, onDateClick, onAddJob, onJobDrop, timeOffByDate }: CalendarWeekViewProps) {
-  const weekStart = startOfWeek(date, { weekStartsOn: 1 });
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobClick, onDateClick, onAddJob, onJobDrop, timeOffByDate, dayCount = 7 }: CalendarWeekViewProps) {
+  const compact = dayCount === 3;
+  const firstDay = compact ? date : startOfWeek(date, { weekStartsOn: 1 });
+  const days = Array.from({ length: dayCount }, (_, i) => addDays(firstDay, i));
+  // Literal class names so Tailwind generates both.
+  const gridCols = compact ? 'grid-cols-[40px_repeat(3,minmax(0,1fr))]' : 'grid-cols-[56px_repeat(7,1fr)]';
 
   const jobsByDay = useMemo(() => {
     const map: Record<string, ScheduleJob[]> = {};
@@ -160,7 +167,7 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
   return (
     <div className="flex h-full min-h-[400px] flex-col bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
       {/* Day headers */}
-      <div className="grid grid-cols-[56px_repeat(7,1fr)] border-b border-border bg-muted/30">
+      <div className={cn('grid border-b border-border bg-muted/30', gridCols)}>
         <div className="border-r border-border" />
         {days.map(day => {
           const today = isToday(day);
@@ -190,13 +197,13 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
 
       {/* Time grid */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid grid-cols-[56px_repeat(7,1fr)] relative" style={{ height: totalHeight }}>
+        <div className={cn('grid relative', gridCols)} style={{ height: totalHeight }}>
           {/* Hour labels + horizontal lines */}
           <div className="relative border-r border-border">
             {HOURS.map((hour, i) => (
               <div
                 key={hour}
-                className="absolute right-0 w-full flex items-start justify-end pr-2"
+                className={cn('absolute right-0 w-full flex items-start justify-end', compact ? 'pr-1' : 'pr-2')}
                 style={{ top: i * HOUR_HEIGHT }}
               >
                 <span className="text-[10px] font-semibold text-muted-foreground -translate-y-1/2 tabular-nums">
@@ -290,8 +297,7 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                   // inspected. Both have to read at a glance from across the
                   // week view, so they get a stripe rather than another small
                   // emoji competing with the three already on the card.
-                  const isBackToBack = job.is_back_to_back === true;
-                  const isOwnerStay = job.is_owner_stay === true;
+                  const { backToBack: isBackToBack, ownerStay: isOwnerStay } = turnoverFlags(job);
                   const isRecurring = !!job.series_id || !!job.recurring_parent_id || (job.frequency && job.frequency !== 'one-off');
                   // One clean, however many cleaners. The block splits into a band
                   // each (TeamSplit); this line is the fallback for short blocks.
@@ -330,7 +336,7 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                       // The colours are the glance; this is the answer in words,
                       // and the only version a screen reader or a colour-blind
                       // user gets.
-                      title={splitSummary || undefined}
+                      title={[isOwnerStay ? OWNER_LABEL : '', isBackToBack ? B2B_LABEL : '', splitSummary].filter(Boolean).join('\n') || undefined}
                       className="absolute z-10 cursor-pointer rounded-lg overflow-hidden transition-all hover:shadow-lg hover:scale-[1.02] active:scale-[0.98] group/event"
                       style={{
                         top: Math.max(top, 0),
@@ -343,21 +349,9 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                         outlineOffset: awaitingApproval ? '-3px' : undefined,
                       }}
                     >
-                      {/* Hazard stripe down the right edge. Right, because the
-                          left edge is already the status border and the team
-                          split sits on the left too. Owner wins when a clean is
-                          both, since it is the higher standard. */}
-                      {(isBackToBack || isOwnerStay) && !isCancelled && (
-                        <div
-                          className="absolute inset-y-0 right-0 w-[7px] z-20 pointer-events-none"
-                          title={isOwnerStay ? 'Owner arriving - extra quality clean' : 'Back to back - guest checks in the same day'}
-                          style={{
-                            background: isOwnerStay
-                              ? 'repeating-linear-gradient(135deg, #A855F7 0 6px, #6B21A8 6px 12px)'
-                              : 'repeating-linear-gradient(135deg, #FF2D55 0 6px, #B3001F 6px 12px)',
-                          }}
-                        />
-                      )}
+                      {/* Owner: diagonal stripes across the block. Back to
+                          back: red bar down the right edge. */}
+                      <TurnoverMarks job={job} barWidth={compact ? 6 : 7} />
                       {isTeamJob && !settled && !isCancelled && (
                         <TeamSplit team={team} height={height} textColor={statusText} statusByCleaner={statusByCleaner} />
                       )}
@@ -368,7 +362,7 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                         {/* Line 1: name + indicator icons */}
                         <div className="flex items-center gap-1 min-w-0">
                           <p
-                            className={`text-[11px] font-bold leading-tight truncate flex-1 min-w-0 ${isCancelled ? 'line-through' : ''}`}
+                            className={`${compact ? 'text-xs' : 'text-[11px]'} font-bold leading-tight truncate flex-1 min-w-0 ${isCancelled ? 'line-through' : ''}`}
                             style={{ color: settled ? CLOSED_TEXT : statusText }}
                             title={clientName}
                           >
@@ -378,8 +372,8 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                             {isRecurring && <span className="text-[9px]" title="Recurring">🔁</span>}
                             {isAirbnb && <span className="text-[9px]" title="Airbnb / short-stay">🏠</span>}
                             {isFirstClean && <span className="text-[9px]" title="First clean">⭐</span>}
-                            {isOwnerStay && <span className="text-[9px]" title="Owner arriving - extra quality clean">👑</span>}
-                            {isBackToBack && !isOwnerStay && <span className="text-[9px]" title="Back to back - guest checks in the same day">⚡</span>}
+                            {isOwnerStay && <span className="text-[9px]" title={OWNER_LABEL}>👑</span>}
+                            {isBackToBack && <span className="text-[9px]" title={B2B_LABEL}>⚡</span>}
                           </span>
                         </div>
                         {/* Line 2: time always shown if there's room */}

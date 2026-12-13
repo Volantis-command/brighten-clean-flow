@@ -10,6 +10,7 @@ import { jobClosure } from '@/lib/jobClosure';
 import { ClosedTick, ActionChip, CLOSED_BG, CLOSED_BORDER, CLOSED_TEXT } from './ClosedTick';
 import type { DayOff } from '@/hooks/useTimeOff';
 import { TimeOffNote } from './TimeOffChips';
+import { TurnoverMarks, TurnoverChips, turnoverFlags, OWNER_LABEL, B2B_LABEL } from './TurnoverMarks';
 
 interface CalendarDayViewProps {
   date: Date;
@@ -188,6 +189,7 @@ export function CalendarDayView({ date, jobs, nameMap, acceptancesByJob, onJobCl
               // Awaiting BJ's approval. Deliberately orange and dashed: yellow already
               // means 'needs a cleaner' on 205 jobs, so amber would vanish into it.
               const awaitingApproval = (job as any).approval_status === 'pending';
+              const flags = turnoverFlags(job);
 
               return (
                 <div
@@ -195,6 +197,7 @@ export function CalendarDayView({ date, jobs, nameMap, acceptancesByJob, onJobCl
                   draggable
                   onDragStart={(e) => handleDragStart(e, job)}
                   onClick={() => onJobClick(job)}
+                  title={[flags.ownerStay ? OWNER_LABEL : '', flags.backToBack ? B2B_LABEL : ''].filter(Boolean).join('\n') || undefined}
                   className="absolute left-1 right-4 z-10 cursor-pointer rounded-lg overflow-hidden transition-all hover:shadow-lg hover:scale-[1.01] active:scale-[0.99]"
                   style={{
                     top: Math.max(top, 0),
@@ -205,13 +208,17 @@ export function CalendarDayView({ date, jobs, nameMap, acceptancesByJob, onJobCl
                     outlineOffset: awaitingApproval ? '-3px' : undefined,
                   }}
                 >
+                  <TurnoverMarks job={job} barWidth={9} />
                   {isTeamJob && <TeamSplit team={team} height={height} textColor={textColor} />}
                   {settled && <ClosedTick reason={closure.reason} size="lg" />}
                   {closure.chip && <ActionChip label={closure.chip} tone={closure.tone} />}
                   <div className="relative px-3 py-1.5 h-full flex flex-col justify-start overflow-hidden">
-                    <p className={`text-sm font-bold leading-tight truncate ${isCancelled ? 'line-through' : ''}`} style={{ color: settled ? CLOSED_TEXT : textColor }}>
-                      {clientName}
-                    </p>
+                    <div className="flex min-w-0 items-center gap-1.5 pr-3">
+                      <p className={`min-w-0 text-sm font-bold leading-tight truncate ${isCancelled ? 'line-through' : ''}`} style={{ color: settled ? CLOSED_TEXT : textColor }}>
+                        {clientName}
+                      </p>
+                      <TurnoverChips job={job} className="shrink-0" />
+                    </div>
                     {height >= 52 && address && (
                       <p className="text-xs leading-tight truncate mt-0.5 opacity-85" style={{ color: settled ? CLOSED_TEXT : textColor }}>
                         📍 {address}

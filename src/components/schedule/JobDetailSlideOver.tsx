@@ -329,6 +329,34 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   const isPastJob = !!job.scheduled_date && job.scheduled_date < format(new Date(), 'yyyy-MM-dd');
   const notFinished = job.status !== 'completed' && job.status !== 'complete' && job.status !== 'cancelled';
 
+  // Owner clean / back to back, set by hand. Marked 'manual' so the nightly
+  // Guesty and Resly syncs never undo it. Both flags are written together so
+  // the one not being changed keeps its current value.
+  const [savingFlag, setSavingFlag] = useState<'owner' | 'b2b' | null>(null);
+  const handleFlagToggle = async (flag: 'owner' | 'b2b') => {
+    setSavingFlag(flag);
+    const owner = job.is_owner_stay === true;
+    const b2b = job.is_back_to_back === true;
+    const patch = {
+      is_owner_stay: flag === 'owner' ? !owner : owner,
+      is_back_to_back: flag === 'b2b' ? !b2b : b2b,
+      flags_source: 'manual',
+    };
+    const { error } = await supabase.from('jobs').update(patch as any).eq('id', job.id);
+    if (error) {
+      setSavingFlag(null);
+      toast.error(`Could not save: ${error.message}`);
+      return;
+    }
+    // The panel holds this job object; update it so the buttons flip now.
+    Object.assign(job, patch);
+    setSavingFlag(null);
+    queryClient.invalidateQueries({ queryKey: ['schedule-jobs'] });
+    toast.success(flag === 'owner'
+      ? (patch.is_owner_stay ? 'Marked as an owner clean' : 'No longer an owner clean')
+      : (patch.is_back_to_back ? 'Marked back to back' : 'No longer back to back'));
+  };
+
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
     const { error } = await supabase.from('jobs').update({ status: newStatus }).eq('id', job.id);
@@ -488,6 +516,46 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* Owner clean / back to back. Synced from Guesty and Resly where
+              possible; tap to set or correct it by hand. */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Turnover</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleFlagToggle('owner')}
+                disabled={!!savingFlag}
+                aria-pressed={job.is_owner_stay === true}
+                className={cn(
+                  'relative overflow-hidden rounded-xl border-2 px-3 py-2.5 text-sm font-extrabold transition-colors disabled:opacity-60',
+                  job.is_owner_stay
+                    ? 'border-purple-700 bg-purple-700 text-white'
+                    : 'border-border text-muted-foreground hover:border-purple-400'
+                )}
+                style={job.is_owner_stay ? { backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.18) 0 5px, transparent 5px 14px)' } : undefined}
+              >
+                {savingFlag === 'owner' ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : (job.is_owner_stay ? '✓ Owner clean' : 'Owner clean')}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleFlagToggle('b2b')}
+                disabled={!!savingFlag}
+                aria-pressed={job.is_back_to_back === true}
+                className={cn(
+                  'rounded-xl border-2 px-3 py-2.5 text-sm font-extrabold transition-colors disabled:opacity-60',
+                  job.is_back_to_back
+                    ? 'border-[#B3001F] bg-[#D1002A] text-white'
+                    : 'border-border text-muted-foreground hover:border-red-400'
+                )}
+              >
+                {savingFlag === 'b2b' ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : (job.is_back_to_back ? '✓ Back to back' : 'Back to back')}
+              </button>
+            </div>
+            {(job as any).flags_source === 'manual' && (
+              <p className="text-[10px] text-muted-foreground">Set by hand. The booking sync will not change these.</p>
+            )}
           </div>
 
           {/* Frequency — convert one-off to recurring (or change cadence) */}

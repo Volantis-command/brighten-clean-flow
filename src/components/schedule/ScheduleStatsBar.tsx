@@ -8,9 +8,11 @@ interface ScheduleStatsBarProps {
   view: CalendarView;
   date: Date;
   jobs: ScheduleJob[];
+  /** The phone's week view shows 3 days from `date`; count those, not Mon-Sun. */
+  threeDay?: boolean;
 }
 
-export function ScheduleStatsBar({ view, date, jobs }: ScheduleStatsBarProps) {
+export function ScheduleStatsBar({ view, date, jobs, threeDay = false }: ScheduleStatsBarProps) {
   const periodJobs = useMemo(() => {
     return jobs.filter(j => {
       const d = new Date(j.scheduled_date + 'T00:00:00');
@@ -18,6 +20,9 @@ export function ScheduleStatsBar({ view, date, jobs }: ScheduleStatsBarProps) {
         return isWithinInterval(d, { start: startOfDay(date), end: addDays(startOfDay(date), 13) });
       }
       if (view === 'day') return isSameDay(d, date);
+      if (view === 'week' && threeDay) {
+        return isWithinInterval(d, { start: startOfDay(date), end: addDays(startOfDay(date), 2) });
+      }
       if (view === 'week') {
         const ws = startOfWeek(date, { weekStartsOn: 1 });
         const we = endOfWeek(date, { weekStartsOn: 1 });
@@ -27,7 +32,7 @@ export function ScheduleStatsBar({ view, date, jobs }: ScheduleStatsBarProps) {
       const me = endOfMonth(date);
       return isWithinInterval(d, { start: ms, end: me });
     });
-  }, [jobs, date, view]);
+  }, [jobs, date, view, threeDay]);
 
   const totalJobs = periodJobs.length;
   const revenue = periodJobs

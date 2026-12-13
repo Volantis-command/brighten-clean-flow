@@ -7,6 +7,7 @@ import { jobCleaners } from '@/lib/jobCleaners';
 import { jobClosure } from '@/lib/jobClosure';
 import { ClosedTick } from './ClosedTick';
 import type { DayOff } from '@/hooks/useTimeOff';
+import { TurnoverMarks, TurnoverChips } from './TurnoverMarks';
 
 interface CalendarAgendaViewProps {
   date: Date;
@@ -82,10 +83,11 @@ export function CalendarAgendaView({ date, jobs, nameMap, onJobClick, onAddJob, 
                       type="button"
                       key={job.id}
                       onClick={() => onJobClick(job)}
-                      className={`relative w-full min-w-0 rounded-2xl border bg-card p-4 text-left transition-all hover:border-primary/40 active:scale-[0.99] ${settled ? 'border-[hsl(215_24%_45%)] bg-[hsl(215_22%_94%)] dark:bg-[hsl(215_24%_22%)]' : closure.chip ? (closure.tone === 'bad' ? 'border-red-500/60' : 'border-amber-400/70') : 'border-border'}`}
+                      className={`relative w-full min-w-0 overflow-hidden rounded-2xl border bg-card p-4 text-left transition-all hover:border-primary/40 active:scale-[0.99] ${settled ? 'border-[hsl(215_24%_45%)] bg-[hsl(215_22%_94%)] dark:bg-[hsl(215_24%_22%)]' : closure.chip ? (closure.tone === 'bad' ? 'border-red-500/60' : 'border-amber-400/70') : 'border-border'}`}
                     >
+                      <TurnoverMarks job={job} soft barWidth={8} />
                       {settled && <ClosedTick reason={closure.reason} size="md" />}
-                      <div className="flex min-w-0 items-start gap-3">
+                      <div className="relative flex min-w-0 items-start gap-3">
                         <div className="w-14 shrink-0 pt-0.5 text-sm font-extrabold text-foreground">{job.scheduled_time?.slice(0, 5) || 'TBC'}</div>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-start justify-between gap-2">
@@ -94,6 +96,7 @@ export function CalendarAgendaView({ date, jobs, nameMap, onJobClick, onAddJob, 
                               <StatusIcon className="h-3 w-3" /> {status.label}
                             </span>
                           </div>
+                          <TurnoverChips job={job} className="mt-1.5" />
                           {address && <p className="mt-1 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground"><MapPin className="h-3 w-3 shrink-0" /> {address}</p>}
                           <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><UserRound className="h-3 w-3" /> {cleanerNames.length ? cleanerNames.join(' + ') : 'Unassigned'}</p>
                         </div>

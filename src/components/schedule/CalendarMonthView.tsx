@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth, isSameDay, isToday } from 'date-fns';
+import { turnoverPillStyle, turnoverFlags, OWNER_LABEL, B2B_LABEL } from './TurnoverMarks';
 import { getCleanerColor } from './cleanerColors';
 import { cn } from '@/lib/utils';
 import type { ScheduleJob } from '@/hooks/useScheduleJobs';
@@ -138,7 +139,9 @@ export function CalendarMonthView({ date, jobs, nameMap, onJobClick, onDateClick
                           backgroundColor: settled ? CLOSED_PILL_BG : pillBg,
                           color: settled ? CLOSED_PILL_TEXT : pillText,
                           borderLeft: `2px solid ${settled ? CLOSED_PILL_BORDER : pillBorder}`,
+                          ...turnoverPillStyle(job),
                         }}
+                        title={[turnoverFlags(job).ownerStay ? OWNER_LABEL : '', turnoverFlags(job).backToBack ? B2B_LABEL : ''].filter(Boolean).join('\n') || undefined}
                       >
                         {settled && (
                           <span className="mr-1 inline-grid h-3.5 w-3.5 place-items-center rounded-full bg-emerald-500 align-[-2px] text-white">
