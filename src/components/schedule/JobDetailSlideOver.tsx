@@ -243,7 +243,9 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   // Cleaner 1 is always shown. Each optional slot shows once the one before it
   // is filled (or if it already holds someone), up to four.
   const slotValue = (s: CleanerSlot): string | null => (job as any)[s] ?? null;
-  const visibleSlots = CLEANER_SLOTS.filter((s, i) => i === 0 || !!slotValue(s) || !!slotValue(CLEANER_SLOTS[i - 1]));
+  // All 4 boxes always show (BJ, 14 Dec): hiding the next box until the one
+  // above was filled made it look like only one cleaner was allowed.
+  const visibleSlots = CLEANER_SLOTS;
   const takenElsewhere = (s: CleanerSlot) =>
     new Set(CLEANER_SLOTS.filter((o) => o !== s).map(slotValue).filter(Boolean) as string[]);
 
