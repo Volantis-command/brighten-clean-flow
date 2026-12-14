@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { format, addDays, subDays, addWeeks, subWeeks, addMonths, subMonths, isToday, startOfDay, isBefore } from 'date-fns';
 import { useAuth } from '@/contexts/AuthContext';
@@ -74,6 +74,34 @@ export default function SchedulePage() {
   // opened. Before this, assigning Jess saved fine but the panel kept saying
   // Unassigned until it was closed and reopened (14 Dec 2026).
   const liveSelectedJob = selectedJob ? (jobs.find((j) => j.id === selectedJob.id) ?? selectedJob) : null;
+
+  // The day, the view and the open job live in the address as well
+  // (?date=&view=&job=), so leaving the app and coming back reopens exactly
+  // this, not today with nothing open (BJ, 14 Dec 2026).
+  const pendingJobId = useRef<string | null>(searchParams.get('job'));
+  useEffect(() => {
+    const wanted = pendingJobId.current;
+    if (!wanted || selectedJob) return;
+    const found = jobs.find((j) => j.id === wanted);
+    if (found) {
+      pendingJobId.current = null;
+      setSelectedJob(found);
+    } else if (!isLoading && jobs.length > 0) {
+      // Not in the loaded range any more (deleted, or far away). Give up.
+      pendingJobId.current = null;
+    }
+  }, [jobs, isLoading, selectedJob]);
+
+  useEffect(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('date', format(selectedDate, 'yyyy-MM-dd'));
+      next.set('view', view);
+      if (selectedJob) next.set('job', selectedJob.id);
+      else if (!pendingJobId.current) next.delete('job');
+      return next.toString() === prev.toString() ? prev : next;
+    }, { replace: true });
+  }, [selectedDate, view, selectedJob, setSearchParams]);
 
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all');
 

@@ -21,6 +21,7 @@ import { syncToDrive } from '@/lib/driveSync';
 import { RecurringJobSection, defaultRecurringConfig, RecurringConfig, getIntervalWeeks } from '@/components/schedule/RecurringJobSection';
 import { generateRecurringDates } from '@/lib/recurringJobs';
 import { CleanerConflictWarning } from '@/components/schedule/CleanerConflictWarning';
+import { loadAddJobDraft, saveAddJobDraft, clearAddJobDraft } from '@/lib/addJobDraft';
 import { syncJobAssignment, initialJobStatusForAssignment, emptyTeam, setTeamSlot, isTeamSlotVisible, teamSlotsPayload } from '@/lib/jobAssignment';
 import { useAuth } from '@/contexts/AuthContext';
 import { DURATIONS } from '@/lib/jobDurations';
@@ -50,6 +51,8 @@ export default function AddJobPage() {
   // form is open the user owns the fields, and re-reading the URL would stamp
   // on whatever they had just chosen.
   const [slotDate] = useState<Date>(() => parseSlotDate(searchParams.get('date')));
+  // A half-filled form for this same slot, if the app was closed mid-booking.
+  const [draft] = useState(() => loadAddJobDraft(searchParams.toString()));
   const [slotTime] = useState<string>(() => parseSlotTime(searchParams.get('time')));
 
   const queryClient = useQueryClient();
@@ -57,28 +60,42 @@ export default function AddJobPage() {
   const [saving, setSaving] = useState(false);
   const [conflictAcknowledged, setConflictAcknowledged] = useState(false);
 
-  const [propertyId, setPropertyId] = useState('');
-  const [date, setDate] = useState<Date | undefined>(slotDate);
-  const [time, setTime] = useState(slotTime);
-  const [duration, setDuration] = useState('120');
+  const [propertyId, setPropertyId] = useState(draft?.propertyId ?? '');
+  const [date, setDate] = useState<Date | undefined>(draft ? (draft.date ? new Date(draft.date) : undefined) : slotDate);
+  const [time, setTime] = useState(draft?.time ?? slotTime);
+  const [duration, setDuration] = useState(draft?.duration ?? '120');
   // What kind of clean. Had no field here at all, so every job booked from this
   // page recorded nothing, and the Financials breakdown had to guess.
-  const [cleanType, setCleanType] = useState<string>('House Clean');
+  const [cleanType, setCleanType] = useState<string>(draft?.cleanType ?? 'House Clean');
   // Once, when the property is first chosen: an Airbnb is a turnover, a house
   // is a house clean. Reselecting the property re-suggests; typing over it
   // afterwards is respected.
-  const [cleanTypeTouched, setCleanTypeTouched] = useState(false);
+  const [cleanTypeTouched, setCleanTypeTouched] = useState(draft?.cleanTypeTouched ?? false);
   // Up to four cleaners, in slot order ('' = empty). Slot 1 is required.
-  const [team, setTeam] = useState<string[]>(emptyTeam);
+  const [team, setTeam] = useState<string[]>(draft?.team ?? emptyTeam);
   const cleaner1 = team[0];
   const cleaner2 = team[1];
-  const [notes, setNotes] = useState('');
-  const [sofaBed, setSofaBed] = useState('na');
-  const [specialInstructions, setSpecialInstructions] = useState('');
-  const [propertySearch, setPropertySearch] = useState('');
-  const [recurring, setRecurring] = useState<RecurringConfig>(defaultRecurringConfig);
-  const [priceExGst, setPriceExGst] = useState<number | null>(null);
-  const [priceIncGst, setPriceIncGst] = useState<number | null>(null);
+  const [notes, setNotes] = useState(draft?.notes ?? '');
+  const [sofaBed, setSofaBed] = useState(draft?.sofaBed ?? 'na');
+  const [specialInstructions, setSpecialInstructions] = useState(draft?.specialInstructions ?? '');
+  const [propertySearch, setPropertySearch] = useState(draft?.propertySearch ?? '');
+  const [recurring, setRecurring] = useState<RecurringConfig>(() => draft?.recurring
+    ? { ...draft.recurring, endDate: draft.recurring.endDate ? new Date(draft.recurring.endDate) : undefined }
+    : defaultRecurringConfig);
+  const [priceExGst, setPriceExGst] = useState<number | null>(draft?.priceExGst ?? null);
+  const [priceIncGst, setPriceIncGst] = useState<number | null>(draft?.priceIncGst ?? null);
+
+  // Save the form as it is typed, so leaving the app to check a text and
+  // coming back does not mean starting again (BJ, 14 Dec 2026).
+  useEffect(() => {
+    saveAddJobDraft(searchParams.toString(), {
+      propertyId, date: date ? date.toISOString() : null, time, duration, cleanType, cleanTypeTouched,
+      team, notes, sofaBed, specialInstructions, propertySearch,
+      recurring: { ...recurring, endDate: recurring.endDate ? recurring.endDate.toISOString() : null },
+      priceExGst, priceIncGst,
+    });
+  }, [searchParams, propertyId, date, time, duration, cleanType, cleanTypeTouched, team, notes, sofaBed,
+      specialInstructions, propertySearch, recurring, priceExGst, priceIncGst]);
 
   const { leaveMap, conflictMap } = useAllCleanerLeave(date);
   const { unavailableMap, unavailableReason, dayName } = useAllCleanerAvailability(date, cleaners.map((c: any) => c.id));
@@ -349,6 +366,7 @@ export default function AddJobPage() {
     toast.success(recurring.enabled ? `${jobCount} recurring jobs scheduled!` : 'Job scheduled!');
     queryClient.invalidateQueries({ queryKey: ['schedule-jobs'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard-jobs'] });
+    clearAddJobDraft();
     navigate('/schedule');
     setSaving(false);
   };
@@ -356,7 +374,7 @@ export default function AddJobPage() {
   return (
     <div className="space-y-6 max-w-2xl">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/schedule')} className="gap-1">
+        <Button variant="ghost" size="sm" onClick={() => { clearAddJobDraft(); navigate('/schedule'); }} className="gap-1">
           <ArrowLeft className="h-4 w-4" /> Back
         </Button>
       </div>

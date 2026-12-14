@@ -1,11 +1,20 @@
+import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { saveLastRoute } from '@/lib/lastRoute';
 import { DesktopSidebar, MobileNav } from '@/components/Navigation';
 import { TopBar } from '@/components/TopBar';
 import { useActiveTimeEntry } from '@/hooks/useActiveTimeEntry';
 
 export default function AppLayout() {
   const { data: activeEntry } = useActiveTimeEntry();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const { user } = useAuth();
+
+  // Remember this page (and its ?date=&job=) so reopening the app comes back here.
+  useEffect(() => {
+    saveLastRoute(pathname + search, user?.id);
+  }, [pathname, search, user?.id]);
 
   // Active clean workflow is a focused, single-task flow with its own
   // back button — hiding the bottom nav keeps the COMPLETE JOB / Clock Off

@@ -2,6 +2,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { NotificationBell } from '@/components/NotificationBell';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Logo } from '@/components/Logo';
+import { RefreshButton } from '@/components/RefreshButton';
 
 export function TopBar() {
   const { profile, role } = useAuth();
@@ -15,6 +16,7 @@ export function TopBar() {
       </div>
       <div className="hidden md:block" />
       <div className="flex items-center gap-3">
+        <RefreshButton />
         <ThemeToggle />
         <NotificationBell />
         <div className="flex items-center gap-2">

@@ -6,6 +6,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { readLastRoute } from "@/lib/lastRoute";
 import { ActiveClockBanner } from "./components/ActiveClockBanner";
 import { Logo } from '@/components/Logo';
 
@@ -158,6 +159,9 @@ function RootRedirect() {
   if (redirect || loading) {
     return <BrandedLoading />;
   }
+  // Logged in and the app was closed in the middle of something: go back to it.
+  const resume = user ? readLastRoute(user.id) : null;
+  if (resume) return <Navigate to={resume} replace />;
   // Logged in → go straight to dashboard; not logged in → login page.
   return <Navigate to={user ? '/dashboard' : '/login'} replace />;
 }

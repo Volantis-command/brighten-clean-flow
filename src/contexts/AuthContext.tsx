@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -22,6 +22,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<AuthContextType['profile']>(null);
   const [role, setRole] = useState<AppRole | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  // Who is signed in right now, readable inside the auth listener.
+  const userIdRef = useRef<string | null>(null);
 
   const fetchProfileAndRole = async (userId: string) => {
     try {
@@ -60,8 +62,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // there is nothing to race.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
-      setUser(nextSession?.user ?? null);
-      if (nextSession?.user) {
+      const nextUser = nextSession?.user ?? null;
+
+      // Same person, just a refreshed login. Supabase fires this every time the
+      // app comes back to the front (switch to Messages and back, unlock the
+      // phone). It used to wipe the role and show the loading screen, which
+      // unmounted the page underneath: the open job closed and a half-filled
+      // Add Job form was lost (BJ, 14 Dec 2026). Keep everything as it is.
+      if (nextUser && nextUser.id === userIdRef.current) {
+        if (event === 'USER_UPDATED') setUser(nextUser);
+        if (event === 'INITIAL_SESSION') initialised = true;
+        return;
+      }
+
+      userIdRef.current = nextUser?.id ?? null;
+      setUser(nextUser);
+      if (nextUser) {
         // role will be fetched by the user effect below
         setRole(undefined);
       } else {
@@ -90,11 +106,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Fetch profile & role whenever user changes
+  // Keyed on the id, not the user object, so a refreshed login for the same
+  // person does not refetch the role and flash the loading screen.
+  const userId = user?.id ?? null;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     setLoading(true);
-    fetchProfileAndRole(user.id);
-  }, [user]);
+    fetchProfileAndRole(userId);
+  }, [userId]);
 
   const signIn = async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -110,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    userIdRef.current = null;
     setSession(null);
     setUser(null);
     setProfile(null);

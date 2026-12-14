@@ -13,6 +13,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
+  // The refresh button asks for the live index.html with cache: 'no-store' to
+  // see whether a newer version is deployed. Let that go straight to the network.
+  if (event.request.cache === 'no-store') return;
   if (event.request.mode === 'navigate') {
     event.respondWith(fetch(event.request).then((response) => {
       const copy = response.clone();
