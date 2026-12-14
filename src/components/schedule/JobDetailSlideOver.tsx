@@ -125,7 +125,17 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
 
     // Put the pick in its slot, then close up any gap so the team always sits
     // in slots 1, 2, 3... in order. Only the slots that actually moved are sent.
-    const current = CLEANER_SLOTS.map((s) => (job as any)[s] ?? null) as (string | null)[];
+    // Work from the job as it is saved right now, not the copy this panel was
+    // opened with. The hours below are scaled by how many cleaners there are,
+    // and scaling an out-of-date figure is how Ohana went from 4h to 6h and
+    // Salty to 7h (BJ, 14 Dec 2026).
+    const { data: fresh } = await supabase
+      .from('jobs')
+      .select('estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id')
+      .eq('id', job.id)
+      .single();
+    const saved = (fresh ?? job) as any;
+    const current = CLEANER_SLOTS.map((s) => saved[s] ?? null) as (string | null)[];
     const picked = current.map((id, i) => (CLEANER_SLOTS[i] === slot ? newId : id));
     const team = jobCleanerIds(Object.fromEntries(CLEANER_SLOTS.map((s, i) => [s, picked[i]])));
     const patch: Record<string, any> = {};
@@ -141,8 +151,8 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
       // doing it. Taking one off puts it back. The duration is still yours to
       // change afterwards, and the undo on the toast puts it straight back.
       // Only an optional slot (2 to 4) moves the time, as it always has.
-      const mins = Number(job.estimated_duration) || 0;
-      const before = jobCleanerIds(job).length;
+      const mins = Number(saved.estimated_duration) || 0;
+      const before = jobCleanerIds(saved).length;
       const after = team.length;
       let timeNote = '';
       if (slot !== 'cleaner_1_id' && mins > 0 && before > 0 && after > 0 && before !== after) {
