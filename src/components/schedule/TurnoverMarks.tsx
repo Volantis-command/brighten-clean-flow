@@ -21,7 +21,7 @@ export function turnoverFlags(job: Flagged) {
   };
 }
 
-export const OWNER_LABEL = 'Owner clean - owner arriving, gets inspected';
+export const OWNER_LABEL = "Owner clean - after the owner's stay";
 export const B2B_LABEL = 'Back to back - guest checks in the same day';
 
 /** Diagonal stripes for a coloured calendar block. */

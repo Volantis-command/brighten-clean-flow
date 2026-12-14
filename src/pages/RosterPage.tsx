@@ -648,7 +648,7 @@ function JobCard({
         )}
         {job.owner_stay && (
           <p style={{ margin: '5px 0 0', fontSize: 11, fontWeight: 800, color: '#D8B4FE' }}>
-            👑 Owner arriving — extra detail on this one
+            👑 Owner clean, after the owner's stay
           </p>
         )}
 

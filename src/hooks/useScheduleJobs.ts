@@ -71,6 +71,9 @@ export function useScheduleJobs() {
 
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ['schedule-jobs'],
+    // Changes made elsewhere (syncs, cleaners accepting, SQL fixes) show
+    // within a minute without anyone touching the page.
+    refetchInterval: 60_000,
     queryFn: async () => {
       let query = supabase
         .from('jobs')
@@ -171,6 +174,9 @@ export function useScheduleJobs() {
 
   const { data: allAcceptances = [], isError: acceptancesFailed } = useQuery({
     queryKey: ['schedule-acceptances', jobIds],
+    // Changes made elsewhere (syncs, cleaners accepting, SQL fixes) show
+    // within a minute without anyone touching the page.
+    refetchInterval: 60_000,
     queryFn: async () => {
       if (jobIds.length === 0) return [];
       const batches: string[][] = [];

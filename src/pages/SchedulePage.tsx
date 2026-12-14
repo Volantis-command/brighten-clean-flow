@@ -70,6 +70,10 @@ export default function SchedulePage() {
   // into the neighbouring months and the agenda runs 14 days out.
   const timeOffByDate = useTimeOffByDate(subDays(selectedDate, 45), addDays(selectedDate, 60));
   const [selectedJob, setSelectedJob] = useState<ScheduleJob | null>(null);
+  // The panel shows the job as it is NOW, not the copy taken when it was
+  // opened. Before this, assigning Jess saved fine but the panel kept saying
+  // Unassigned until it was closed and reopened (14 Dec 2026).
+  const liveSelectedJob = selectedJob ? (jobs.find((j) => j.id === selectedJob.id) ?? selectedJob) : null;
 
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all');
 
@@ -428,11 +432,11 @@ export default function SchedulePage() {
         )}
         </div>
 
-        {selectedJob && (
+        {liveSelectedJob && (
           <JobDetailSlideOver
-            job={selectedJob}
+            job={liveSelectedJob}
             nameMap={nameMap}
-            acceptances={acceptancesByJob[selectedJob.id]}
+            acceptances={acceptancesByJob[liveSelectedJob.id]}
             onClose={() => setSelectedJob(null)}
           />
         )}

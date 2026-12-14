@@ -291,7 +291,9 @@ Deno.serve(async (req) => {
     const nextIn = arrivals.get(`${roomId}|${checkoutDate}`) ?? [];
     const backToBack = nextIn.length > 0;
     const nextCheckin = nextArrival(roomId, checkoutDate);
-    const ownerStay = nextIn.some((a) => isOwnerBooking(a.agentId));
+    // Owner clean = the clean AFTER the owner's stay (BJ, 14 Dec 2026), so
+    // it is the departing stay that must be the owner's, not the next arrival.
+    const ownerStay = isOwnerBooking(r.agentId);
 
     if (!existingJob && checkoutDate < todayPlusDays(0)) {
       results.push({ reservation_id: reservationId, room_id: roomId, checkout_date: checkoutDate, property_name: propertyName, guest_name: guestName, status: 'skipped_past', job_id: null });
@@ -304,7 +306,7 @@ Deno.serve(async (req) => {
     const scheduledTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '10:00';
     const notes = [
       backToBack ? 'BACK TO BACK - guest checking in the same day. Must be finished and guest-ready on time.' : '',
-      ownerStay ? 'OWNER ARRIVING - this clean gets inspected. Extra attention to detail.' : '',
+      ownerStay ? 'OWNER CLEAN - after the owner stay.' : '',
       `Resly turnover — ${guestName}`,
       r.agentName ? `${r.agentName}${r.checkIn ? ` · stay started ${r.checkIn}` : ''}` : '',
     ].filter(Boolean).join('\n');

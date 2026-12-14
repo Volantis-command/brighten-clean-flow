@@ -293,8 +293,8 @@ export function CalendarWeekView({ date, jobs, nameMap, acceptancesByJob, onJobC
                   const isAirbnb = job.properties?.client_type === 'airbnb';
                   const isFirstClean = job.properties?.first_clean === true;
                   // A same-day check-in turns "finish today" into a hard
-                  // deadline, and an owner arriving means this clean gets
-                  // inspected. Both have to read at a glance from across the
+                  // deadline, and an owner clean is the clean after the
+                  // owner's stay. Both have to read at a glance from across the
                   // week view, so they get a stripe rather than another small
                   // emoji competing with the three already on the card.
                   const { backToBack: isBackToBack, ownerStay: isOwnerStay } = turnoverFlags(job);
