@@ -1,28 +1,29 @@
 // xero-weekly-batch-invoice
 //
-// Runs every evening at 9pm Gold Coast time (pg_cron) and creates one DRAFT
-// Xero invoice per weekly client whose invoice day is today. Each client picks
-// the day their week ends (profiles.invoice_week_ends_on, 0=Sun … 6=Sat,
-// default Sunday). Kingscliff Holiday Homes: week Wed to Tue, invoiced Tuesday
-// night, due next day (BJ, 21 Sep 2026).
+// One DRAFT Xero invoice per weekly client per week, built up as the week goes
+// (BJ, 14 Dec 2026: "create it and keep adding the cleans until Tuesday and i
+// will check and send the invoice Wednesday").
 //
-// Invoice covers the 7 days ending today: completed, uninvoiced cleans. When
-// profiles.weekly_invoice_from is set, a completed clean from an earlier week
-// that was missed (finished late) is swept onto this invoice too, but nothing
-// before that date is ever touched.
+// Runs every evening at 9pm Gold Coast time (pg_cron). For each weekly client:
+//   - their week ends on profiles.invoice_week_ends_on (0=Sun … 6=Sat, default
+//     Sunday). Kingscliff and Coastal: Wed to Tue.
+//   - completed cleans not yet on an invoice are added to that week's open
+//     draft. The first clean of the week creates the draft.
+//   - the draft is dated the last day of the week and due invoice_due_days
+//     later (Kingscliff and Coastal: Tuesday, due Wednesday).
+//   - once BJ approves or sends the draft it is never touched again; a clean
+//     that finishes after that starts a fresh draft.
+//   - profiles.weekly_invoice_from: a completed clean from an earlier week that
+//     was missed is swept onto the current draft, never anything before it.
 //
-// Each job becomes one line item: "[Date] — [Property] — [Guest]"
+// Each job becomes one line item: "[Date] — [Property] — [Guest]".
+// Lines already on the draft are sent back untouched, so any edit BJ made in
+// Xero survives the nightly top-up.
 //
-// After creating the invoice, all included jobs are stamped with:
-//   invoice_status = 'draft'
-//   xero_invoice_id = <shared invoice ID>
-//   xero_invoice_number = <shared invoice number>
-//   invoice_raised_at = now()
+// Jobs on the invoice are stamped invoice_status='draft', xero_invoice_id,
+// xero_invoice_number, invoice_raised_at. Idempotent: stamped jobs are skipped.
 //
-// Idempotent: jobs already stamped with an xero_invoice_id are skipped.
-//
-// Can also be triggered manually by POST with { client_id, date_from, date_to }
-// to re-run for a specific client / custom date range.
+// Manual run: POST { client_id, date_from, date_to } uses that range as the week.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { isDuplicateInvoiceNumber, nextInvoiceNumber } from '../_shared/invoicing.ts';
@@ -189,19 +190,18 @@ Deno.serve(async (req) => {
 
     for (const client of clients) {
       try {
-        // The client's week and whether today is their invoice day.
+        // The client's week: the one ending on their week-end day, today or later.
         const endsOn = Number.isInteger(client.invoice_week_ends_on) ? client.invoice_week_ends_on : 0;
-        if (!manual && today.getUTCDay() !== endsOn) continue;
-        const dateTo: string = manual ? body.date_to : ymd(today);
-        const dateFrom: string = manual ? body.date_from : ymd(addDays(today, -6));
+        const daysToEnd = (endsOn - today.getUTCDay() + 7) % 7;
+        const weekEnd: string = manual ? body.date_to : ymd(addDays(today, daysToEnd));
+        const weekStart: string = manual ? body.date_from : ymd(addDays(today, daysToEnd - 6));
         // Late finishers from earlier weeks, never before the client's start date.
-        const sweepFrom: string = manual ? dateFrom : (client.weekly_invoice_from || dateFrom);
-        if (sweepFrom > dateTo) {
+        const sweepFrom: string = manual ? weekStart : (client.weekly_invoice_from || weekStart);
+        if (sweepFrom > weekEnd) {
           results.push({ client_id: client.id, client_name: client.full_name, skipped: true, reason: `Weekly invoicing starts ${sweepFrom}` });
           continue;
         }
 
-        // 2. Get all property IDs for this client
         const { data: cpLinks } = await supabase
           .from('client_properties')
           .select('property_id')
@@ -212,7 +212,7 @@ Deno.serve(async (req) => {
           continue;
         }
 
-        // 3. Find uninvoiced completed jobs in the date range
+        // Completed cleans not on any invoice yet.
         const { data: jobs, error: jobsErr } = await supabase
           .from('jobs')
           .select('id, scheduled_date, price_ex_gst, price_inc_gst, guest_name, notes, properties:property_id(property_name, billing_email)')
@@ -220,138 +220,163 @@ Deno.serve(async (req) => {
           .is('xero_invoice_id', null)
           .in('property_id', propertyIds)
           .gte('scheduled_date', sweepFrom)
-          .lte('scheduled_date', dateTo)
+          .lte('scheduled_date', weekEnd)
           .order('scheduled_date', { ascending: true });
         if (jobsErr) throw jobsErr;
         if (!jobs?.length) {
-          results.push({ client_id: client.id, client_name: client.full_name, skipped: true, reason: 'No uninvoiced jobs in period' });
+          results.push({ client_id: client.id, client_name: client.full_name, skipped: true, reason: 'No new completed cleans' });
           continue;
         }
 
-        // 4. Build line items — one per job
-        let totalEx = 0;
-        const lineItems = jobs.map((job: any) => {
+        const newLines = jobs.map((job: any) => {
           const prop: any = job.properties || {};
           const ex = Number(job.price_ex_gst) || Number(job.price_inc_gst) / 1.1 || 0;
-          totalEx += ex;
-          // BnB Hub's requested line format: Date — Property — Guest name.
           const guest = (job.guest_name || guestFromNotes(job.notes) || '').trim();
           const description = [fmtDate(job.scheduled_date), prop.property_name || 'Property', guest]
             .filter(Boolean)
             .join(' — ');
-          return {
-            Description: description,
-            Quantity: 1,
-            UnitAmount: ex.toFixed(2),
-            AccountCode: '200',
-            TaxType: 'OUTPUT',
-          };
+          return { Description: description, Quantity: 1, UnitAmount: ex.toFixed(2), AccountCode: '200', TaxType: 'OUTPUT' };
         });
-
-        if (totalEx <= 0) {
-          results.push({ client_id: client.id, client_name: client.full_name, skipped: true, reason: 'All jobs have $0 price' });
+        if (newLines.every((l: any) => Number(l.UnitAmount) <= 0)) {
+          results.push({ client_id: client.id, client_name: client.full_name, skipped: true, reason: 'All new cleans have $0 price' });
           continue;
         }
 
-        // 5. Resolve/create Xero contact
-        const billingEmail = (jobs[0] as any)?.properties?.billing_email || client.email || null;
-        const contactId = await resolveXeroContact(
-          client.invoice_name?.trim() || client.full_name || 'Client',
-          billingEmail,
-          access_token,
-          tenant_id,
-        );
-
-        // 6. Create the consolidated invoice
-        let invoiceNumber = await nextInvoiceNumber(supabase);
-        const dueDays = Number.isInteger(client.invoice_due_days) && client.invoice_due_days >= 0 ? client.invoice_due_days : 7;
-        // The reference has to describe what is ON the invoice, not the
-        // nominal week.
-        //
-        // dateFrom is a 7-day window, but the job query deliberately runs from
-        // the client's weekly_invoice_from so a clean completed late still
-        // gets billed. That sweep is right and stays. The reference printing
-        // the nominal week was not: 4 of the last 7 Kingscliff invoices stated
-        // a week that did not contain all their own line items. One said week
-        // ending 3 Nov and carried a clean from 25 Oct. The client reads the
-        // reference, then reads a line item nine days outside it, and queries
-        // the bill.
-        //
-        // jobs is ordered by scheduled_date ascending, so first and last are
-        // the real span.
-        const firstClean = jobs[0].scheduled_date;
-        const lastClean = jobs[jobs.length - 1].scheduled_date;
-        const invoiceReference = firstClean === lastClean
-          ? `Clean ${fmtDate(firstClean)}`
-          : `Cleans ${fmtDate(firstClean)} to ${fmtDate(lastClean)}`;
-
-        const dueDate = addDays(today, dueDays);
-
-        const invoiceBody: any = {
-          Type: 'ACCREC',
-          InvoiceNumber: invoiceNumber,
-          Reference: invoiceReference,
-          Date: ymd(today),
-          DueDate: ymd(dueDate),
-          Status: 'DRAFT',
-          CurrencyCode: 'AUD',
-          LineAmountTypes: 'Exclusive',
-          LineItems: lineItems,
+        const xeroHeaders = {
+          'Authorization': `Bearer ${access_token}`,
+          'Xero-Tenant-Id': tenant_id,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
         };
-        if (contactId) invoiceBody.Contact = { ContactID: contactId };
 
-        // A number typed into Xero by hand can collide. Take the next one and retry.
-        let invRes!: Response;
-        let invText = '';
-        for (let attempt = 0; ; attempt++) {
-          invRes = await xeroFetch('https://api.xero.com/api.xro/2.0/Invoices', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${access_token}`,
-              'Xero-Tenant-Id': tenant_id,
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: JSON.stringify({ Invoices: [invoiceBody] }),
-          });
-          invText = await invRes.text();
-          if (attempt < 5 && isDuplicateInvoiceNumber(invRes.status, invText)) {
-            invoiceNumber = await nextInvoiceNumber(supabase);
-            invoiceBody.InvoiceNumber = invoiceNumber;
-            continue;
-          }
-          break;
+        // This week's open draft, if there is one: an invoice already stamped on
+        // one of this client's cleans this week that is still DRAFT in Xero and
+        // is not a single-clean invoice ("Job ..." reference).
+        const { data: stamped } = await supabase
+          .from('jobs')
+          .select('xero_invoice_id, scheduled_date')
+          .in('property_id', propertyIds)
+          .gte('scheduled_date', sweepFrom)
+          .lte('scheduled_date', weekEnd)
+          .eq('invoice_status', 'draft')
+          .not('xero_invoice_id', 'is', null)
+          .order('scheduled_date', { ascending: false });
+        let openDraft: any = null;
+        for (const id of [...new Set((stamped || []).map((r: any) => String(r.xero_invoice_id)))]) {
+          const r = await xeroFetch(`https://api.xero.com/api.xro/2.0/Invoices/${id}`, { headers: xeroHeaders });
+          if (!r.ok) continue;
+          const inv = (await r.json())?.Invoices?.[0];
+          if (inv?.Status === 'DRAFT' && !String(inv.Reference || '').startsWith('Job ')) { openDraft = inv; break; }
         }
-        if (!invRes.ok) throw new Error(`Xero invoice creation failed [${invRes.status}]: ${invText}`);
 
-        const invData = JSON.parse(invText);
-        const xeroInvoiceId = invData?.Invoices?.[0]?.InvoiceID;
-        if (!xeroInvoiceId) throw new Error('No InvoiceID returned from Xero');
+        // Reference: the week, unless a swept late clean starts earlier.
+        let earliest = jobs[0].scheduled_date as string;
+        if (openDraft) {
+          const { data: onDraft } = await supabase
+            .from('jobs').select('scheduled_date').eq('xero_invoice_id', openDraft.InvoiceID)
+            .order('scheduled_date', { ascending: true }).limit(1);
+          if (onDraft?.[0]?.scheduled_date && onDraft[0].scheduled_date < earliest) earliest = onDraft[0].scheduled_date;
+        }
+        const reference = earliest < weekStart
+          ? `Cleans ${fmtDate(earliest)} to ${fmtDate(weekEnd)}`
+          : `Week ${fmtDate(weekStart)} to ${fmtDate(weekEnd)}`;
 
-        // 7. Stamp all jobs with the shared invoice details
+        let xeroInvoiceId: string;
+        let invoiceNumber: string;
+        let subTotal: number;
+
+        if (openDraft) {
+          // Top up: existing lines go back exactly as Xero has them.
+          const upd = await xeroFetch('https://api.xero.com/api.xro/2.0/Invoices', {
+            method: 'POST',
+            headers: xeroHeaders,
+            body: JSON.stringify({ Invoices: [{
+              InvoiceID: openDraft.InvoiceID,
+              Reference: reference,
+              LineItems: [...(openDraft.LineItems || []), ...newLines],
+            }] }),
+          });
+          const updText = await upd.text();
+          if (!upd.ok) throw new Error(`Xero draft update failed [${upd.status}]: ${updText}`);
+          const inv = JSON.parse(updText)?.Invoices?.[0];
+          xeroInvoiceId = openDraft.InvoiceID;
+          invoiceNumber = openDraft.InvoiceNumber;
+          subTotal = Number(inv?.SubTotal) || 0;
+        } else {
+          const billingEmail = (jobs[0] as any)?.properties?.billing_email || client.email || null;
+          const contactId = await resolveXeroContact(
+            client.invoice_name?.trim() || client.full_name || 'Client',
+            billingEmail,
+            access_token,
+            tenant_id,
+          );
+          const dueDays = Number.isInteger(client.invoice_due_days) && client.invoice_due_days >= 0 ? client.invoice_due_days : 7;
+          // Dated the last day of the week, so it reads the same whichever day
+          // the first clean finished.
+          const invoiceDate = manual ? weekEnd : (weekEnd < ymd(today) ? ymd(today) : weekEnd);
+          invoiceNumber = await nextInvoiceNumber(supabase);
+          const invoiceBody: any = {
+            Type: 'ACCREC',
+            InvoiceNumber: invoiceNumber,
+            Reference: reference,
+            Date: invoiceDate,
+            DueDate: ymd(addDays(new Date(invoiceDate + 'T00:00:00Z'), dueDays)),
+            Status: 'DRAFT',
+            CurrencyCode: 'AUD',
+            LineAmountTypes: 'Exclusive',
+            LineItems: newLines,
+          };
+          if (contactId) invoiceBody.Contact = { ContactID: contactId };
+
+          // A number typed into Xero by hand can collide. Take the next one and retry.
+          let invRes!: Response;
+          let invText = '';
+          for (let attempt = 0; ; attempt++) {
+            invRes = await xeroFetch('https://api.xero.com/api.xro/2.0/Invoices', {
+              method: 'POST',
+              headers: xeroHeaders,
+              body: JSON.stringify({ Invoices: [invoiceBody] }),
+            });
+            invText = await invRes.text();
+            if (attempt < 5 && isDuplicateInvoiceNumber(invRes.status, invText)) {
+              invoiceNumber = await nextInvoiceNumber(supabase);
+              invoiceBody.InvoiceNumber = invoiceNumber;
+              continue;
+            }
+            break;
+          }
+          if (!invRes.ok) throw new Error(`Xero invoice creation failed [${invRes.status}]: ${invText}`);
+          const inv = JSON.parse(invText)?.Invoices?.[0];
+          if (!inv?.InvoiceID) throw new Error('No InvoiceID returned from Xero');
+          xeroInvoiceId = inv.InvoiceID;
+          subTotal = Number(inv.SubTotal) || 0;
+        }
+
         const jobIds = jobs.map((j: any) => j.id);
-        await supabase
+        const { error: stampErr } = await supabase
           .from('jobs')
           .update({
             xero_invoice_id: xeroInvoiceId,
             xero_invoice_number: invoiceNumber,
             invoice_status: 'draft',
-            invoice_amount: totalEx,
             invoice_raised_at: new Date().toISOString(),
           })
           .in('id', jobIds);
+        if (stampErr) throw new Error(`Invoice ${invoiceNumber} saved in Xero but the cleans were not marked: ${stampErr.message}`);
+        // Every clean on the invoice carries the invoice total, as before.
+        await supabase.from('jobs').update({ invoice_amount: subTotal }).eq('xero_invoice_id', xeroInvoiceId);
 
         results.push({
           client_id: client.id,
           client_name: client.full_name,
           invoice_number: invoiceNumber,
           xero_invoice_id: xeroInvoiceId,
-          jobs_included: jobIds.length,
-          total_ex_gst: totalEx.toFixed(2),
-          period: `${dateFrom} to ${dateTo}`,
+          action: openDraft ? 'added_to_draft' : 'created_draft',
+          cleans_added: jobIds.length,
+          invoice_total_ex_gst: subTotal.toFixed(2),
+          week: `${weekStart} to ${weekEnd}`,
         });
-
-        console.log(`Created batch invoice ${invoiceNumber} for ${client.full_name}: ${jobIds.length} jobs, $${totalEx.toFixed(2)} ex GST`);
+        console.log(`${openDraft ? 'Added to' : 'Created'} weekly draft ${invoiceNumber} for ${client.full_name}: +${jobIds.length} cleans, $${subTotal.toFixed(2)} ex GST`);
       } catch (clientErr: any) {
         console.error(`Failed for client ${client.full_name}:`, clientErr.message);
         results.push({ client_id: client.id, client_name: client.full_name, error: clientErr.message });
