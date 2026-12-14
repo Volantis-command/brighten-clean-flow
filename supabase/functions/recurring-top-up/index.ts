@@ -152,7 +152,9 @@ Deno.serve(async (req) => {
         estimated_duration: template?.estimated_duration ?? null,
         // Born the same way the rest of the series lives, so the calendar reads
         // the same and the cleaner is not asked to re-accept a standing booking.
-        status: (template?.cleaner_1_id || s.cleaner_1_id) ? 'confirmed' : 'pending_cleaner',
+        // Yellow until every cleaner accepts (BJ, 14 Dec 2026). The database
+        // trigger trg_jobs_require_acceptance enforces this too.
+        status: (template?.cleaner_1_id || s.cleaner_1_id) ? 'awaiting_cleaner_acceptance' : 'pending_cleaner',
         source: 'recurring',
         frequency: s.frequency,
         approval_status: 'approved',

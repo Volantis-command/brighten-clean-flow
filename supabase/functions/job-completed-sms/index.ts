@@ -166,9 +166,9 @@ Deno.serve(async (req) => {
               cleaner_2_id: job.cleaner_2_id,
               cleaner_3_id: job.cleaner_3_id,
               cleaner_4_id: job.cleaner_4_id,
-              // A standing booking with the same cleaner stays confirmed rather
-              // than sitting yellow waiting on an acceptance nobody asked for.
-              status: job.cleaner_1_id ? 'confirmed' : 'pending_cleaner',
+              // Every cleaner accepts every job (BJ, 14 Dec 2026). The next clean
+              // starts yellow; the database also refuses green without accepts.
+              status: job.cleaner_1_id ? 'awaiting_cleaner_acceptance' : 'pending_cleaner',
               series_id: job.series_id,
               frequency: series.frequency,
               recurring_parent_id: job.id,
