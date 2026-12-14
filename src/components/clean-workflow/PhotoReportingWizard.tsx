@@ -305,10 +305,9 @@ export default function PhotoReportingWizard({ job, property, sections, cleanerP
         status: 'completed',
       } as any).eq('id', job.id);
 
-      // SMS notifications (non-blocking)
-      try {
-        await sendJobSms({ job_id: job.id });
-      } catch { /* non-blocking */ }
+      // SMS notifications (non-blocking). This used to call send-job-sms too,
+      // which is the "you have a new job, reply YES" offer: wrong for a clean
+      // that has just finished (removed 14 Dec 2026).
       try {
         await supabase.functions.invoke('job-completed-sms', { body: { job_id: job.id } });
       } catch { /* non-blocking */ }

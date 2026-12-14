@@ -86,7 +86,7 @@ export async function syncJobAssignment(
   // Load existing acceptances
   const { data: existing } = await supabase
     .from('job_acceptances')
-    .select('id, cleaner_id, acceptance_status')
+    .select('id, cleaner_id, acceptance_status, sms_sent_at')
     .eq('job_id', jobId);
 
   const existingMap = new Map((existing || []).map((r) => [r.cleaner_id, r]));
@@ -110,6 +110,21 @@ export async function syncJobAssignment(
         acceptance_status: 'pending',
         sms_sent_at: sendSms ? now : null,
       } as any);
+      newCleanerIds.push(cleanerId);
+    } else if (
+      existingMap.get(cleanerId)!.acceptance_status === 'pending' &&
+      !(existingMap.get(cleanerId) as any).sms_sent_at
+    ) {
+      // The database makes the pending row itself the moment a cleaner is put
+      // in a slot (trg_jobs_create_pending_offers, 14 Dec 2026), so by the time
+      // this runs the row already exists. A pending row that was never texted
+      // is still a new offer: alert and text them.
+      if (sendSms) {
+        await supabase
+          .from('job_acceptances')
+          .update({ sms_sent_at: now } as any)
+          .eq('id', existingMap.get(cleanerId)!.id);
+      }
       newCleanerIds.push(cleanerId);
     } else if (forceReaccept) {
       const row = existingMap.get(cleanerId)!;
@@ -167,10 +182,11 @@ export async function syncJobAssignment(
       }
     }
 
-    if (sendSms) {
+    if (sendSms && newCleanerIds.length > 0) {
       try {
-        // send-job-sms targets the cleaners currently in the job's slots.
-        await sendJobSms({ job_id: jobId });
+        // Text only the cleaners just put on the job (or reset by
+        // forceReaccept). Adding Lois must not text Jess the same offer again.
+        await sendJobSms({ job_id: jobId, cleaner_ids: newCleanerIds });
       } catch (err) {
         console.error('[jobAssignment] send-job-sms failed', err);
       }

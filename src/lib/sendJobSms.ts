@@ -30,6 +30,8 @@ import { supabase } from '@/integrations/supabase/client';
 // PR doesn't have to refactor every unrelated call shape at the same time.
 type SendJobSmsBody = {
   job_id?: string;
+  /** With job_id: text only these cleaners (the ones just added). */
+  cleaner_ids?: string[];
   to?: string;
   message?: string;
 };

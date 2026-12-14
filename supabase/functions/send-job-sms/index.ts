@@ -1,16 +1,23 @@
-// ── ALL OUTGOING TEXTS ARE OFF (BJ, 8 Dec 2026: "stop all messages") ──────────
+// ── OUTGOING TEXTS ARE OFF (BJ, 8 Dec 2026: "stop all messages") ─────────────
 // Any POST to Twilio's Messages API from this function is swallowed and logged,
-// and the caller is told it worked so the rest of the flow carries on. Login
-// codes (request-login-otp, request-quote-otp, request-linen-otp,
-// client-magic-login, send-staff-magic-link) are NOT blocked, so nobody is
-// locked out. To turn texts back on, only with BJ's say-so: set the secret
-// SMS_ENABLED=true for the project. No redeploy needed.
+// and the caller is told it worked so the rest of the flow carries on.
+//
+// ONE EXCEPTION (BJ, 14 Dec 2026: "put text messages back on for cleaners
+// only, the texts they get when they get a clean booked"): the job-offer text
+// to the cleaners on a job ({ job_id } mode, below) is allowed through.
+// Everything else here stays blocked, including direct { to, message } texts,
+// which go to clients and the office. Kill switch for the cleaner text: set
+// the secret CLEANER_JOB_SMS=off. Everything on again: SMS_ENABLED=true
+// (only with BJ's say-so).
+let cleanerOfferInFlight = false;
 {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (input: Request | URL | string, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    if (Deno.env.get('SMS_ENABLED') !== 'true' && method === 'POST' && url.includes('api.twilio.com') && url.includes('/Messages')) {
+    const isText = method === 'POST' && url.includes('api.twilio.com') && url.includes('/Messages');
+    const cleanerOfferAllowed = cleanerOfferInFlight && Deno.env.get('CLEANER_JOB_SMS') !== 'off';
+    if (isText && Deno.env.get('SMS_ENABLED') !== 'true' && !cleanerOfferAllowed) {
       console.log('[SMS OFF] text not sent');
       return Promise.resolve(new Response(JSON.stringify({ sid: 'SMS_DISABLED', status: 'blocked' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
@@ -92,7 +99,9 @@ Deno.serve(async (req) => {
       });
     }
     const body = JSON.parse(raw);
-    const { job_id, to, message } = body;
+    const { job_id, to, message, cleaner_ids } = body as {
+      job_id?: string; to?: string; message?: string; cleaner_ids?: string[];
+    };
 
     // Direct SMS mode: send a custom message to a specific number
     if (to && message) {
@@ -134,9 +143,36 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Job not found' }), { status: 404, headers: corsHeaders });
     }
 
-    const cleanerIds = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
+    // An offer only makes sense for a clean that has not started. Finishing a
+    // clean used to call this too, which would text the cleaners "you have a
+    // new job" for the clean they just did.
+    if (['in_progress', 'completed', 'cancelled'].includes(job.status)) {
+      return new Response(JSON.stringify({ success: true, results: [], skipped: `job is ${job.status}` }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let cleanerIds: string[] = [job.cleaner_1_id, job.cleaner_2_id, job.cleaner_3_id, job.cleaner_4_id].filter(Boolean);
     if (cleanerIds.length === 0) {
       return new Response(JSON.stringify({ error: 'No cleaners assigned' }), { status: 400, headers: corsHeaders });
+    }
+    // Only the cleaners the caller names (the ones just added), when given.
+    if (Array.isArray(cleaner_ids)) {
+      cleanerIds = cleanerIds.filter((id) => cleaner_ids.includes(id));
+    }
+    // Never re-offer a clean someone has already accepted, and never reset
+    // their acceptance back to pending.
+    const { data: accepted } = await supabase
+      .from('job_acceptances')
+      .select('cleaner_id')
+      .eq('job_id', job_id)
+      .eq('acceptance_status', 'accepted');
+    const acceptedIds = new Set((accepted || []).map((r: any) => r.cleaner_id));
+    cleanerIds = cleanerIds.filter((id) => !acceptedIds.has(id));
+    if (cleanerIds.length === 0) {
+      return new Response(JSON.stringify({ success: true, results: [] }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // Fetch cleaner profiles
@@ -177,7 +213,13 @@ Deno.serve(async (req) => {
 
       const message = `Hi ${firstName}, you have a new Brightly job:\n\n📅 ${formattedDate} at ${timeStr}\n📍 ${propName}, ${suburb}\n\nReply YES to accept or NO to decline.\n\n— Brightly Cleaning\n📞 0418 878 707`;
 
-      const smsResult = await sendTwilioSms(formatAuPhone(profile.phone), message);
+      cleanerOfferInFlight = true;
+      let smsResult: { success: boolean; sid?: string; error?: string };
+      try {
+        smsResult = await sendTwilioSms(formatAuPhone(profile.phone), message);
+      } finally {
+        cleanerOfferInFlight = false;
+      }
 
       // Upsert acceptance record
       await supabase.from('job_acceptances').upsert({
