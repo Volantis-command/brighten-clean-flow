@@ -14,6 +14,7 @@ import { StaffOnboardingSection, useStaffOnboardingStatuses, useCleanerActiveSta
 import ShadowCleansPanel from '@/components/staff/ShadowCleansPanel';
 import CleanerScorecard from '@/components/staff/CleanerScorecard';
 import StaffOnboardingDataView from '@/components/staff/StaffOnboardingDataView';
+import { StaffAccessLock } from '@/components/staff/StaffAccessLock';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -919,6 +920,7 @@ function StaffDetailView({ staff, isAdmin, onBack, onboardingStatuses, getOnboar
                     {resetPasswordMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
                     Send Reset Email
                   </Button>
+                  {staff.role !== 'admin' && <StaffAccessLock staffId={staff.id} staffName={staffName} />}
                 </div>
               </div>
             )}

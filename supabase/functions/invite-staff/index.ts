@@ -364,6 +364,89 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ---- Lock out / restore access -------------------------------------
+    // Locking keeps every record (jobs, hours, pay). It only stops the person
+    // getting in: auth ban (blocks login codes and token refresh), every
+    // session signed out, roster link revoked, any unused login link burned.
+    // A mistaken second login on the same email (Lucy, 16 Dec) is locked too.
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+
+    const upcomingJobCount = async (uid: string) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const { count } = await adminClient
+        .from("jobs")
+        .select("id", { count: "exact", head: true })
+        .or(`cleaner_1_id.eq.${uid},cleaner_2_id.eq.${uid},cleaner_3_id.eq.${uid},cleaner_4_id.eq.${uid}`)
+        .gte("scheduled_date", today)
+        .not("status", "in", "(cancelled,completed)");
+      return count ?? 0;
+    };
+
+    if (action === "access_status") {
+      if (!user_id) return json({ error: "user_id required" }, 400);
+      const { data: got, error: gErr } = await adminClient.auth.admin.getUserById(user_id);
+      if (gErr || !got?.user) return json({ error: gErr?.message ?? "User not found" }, 404);
+      const bannedUntil = (got.user as { banned_until?: string | null }).banned_until ?? null;
+      const locked = !!bannedUntil && new Date(bannedUntil) > new Date();
+      return json({ locked, upcoming_jobs: locked ? await upcomingJobCount(user_id) : 0 });
+    }
+
+    if (action === "lock_access") {
+      if (!user_id) return json({ error: "user_id required" }, 400);
+      if (user_id === caller.id) return json({ error: "You can't lock yourself out." }, 400);
+
+      const { data: targetIsAdmin } = await adminClient.rpc("has_role", { _user_id: user_id, _role: "admin" });
+      if (targetIsAdmin) return json({ error: "Admins can't be locked out from here." }, 400);
+
+      // The person's main login, plus any other login made on the same email.
+      const ids = new Set<string>([user_id]);
+      const { data: prof } = await adminClient.from("profiles").select("email").eq("id", user_id).maybeSingle();
+      const profEmail = (prof?.email ?? "").trim();
+      if (profEmail.includes("@")) {
+        const { data: twins } = await adminClient.from("profiles").select("id").ilike("email", profEmail.replace(/[\\%_]/g, (c: string) => `\\${c}`));
+        for (const t of twins ?? []) {
+          const { data: twinIsAdmin } = await adminClient.rpc("has_role", { _user_id: t.id, _role: "admin" });
+          if (!twinIsAdmin && t.id !== caller.id) ids.add(t.id);
+        }
+      }
+
+      const failures: string[] = [];
+      for (const id of ids) {
+        const { error: banErr } = await adminClient.auth.admin.updateUserById(id, { ban_duration: "876000h" });
+        if (banErr) {
+          // A twin profile with no auth user is fine to skip; the main one is not.
+          if (id === user_id) failures.push(banErr.message);
+          continue;
+        }
+        const { error: sErr } = await adminClient.rpc("admin_revoke_user_sessions", { _user_id: id });
+        if (sErr) failures.push(`sign-out: ${sErr.message}`);
+      }
+      const idList = [...ids];
+      const now = new Date().toISOString();
+      const { error: rErr } = await adminClient.from("cleaner_roster_tokens")
+        .update({ revoked_at: now }).in("cleaner_id", idList).is("revoked_at", null);
+      if (rErr) failures.push(`roster link: ${rErr.message}`);
+      const { error: mErr } = await adminClient.from("staff_magic_tokens")
+        .update({ used: true }).in("staff_id", idList).or("used.is.null,used.eq.false");
+      if (mErr) failures.push(`login links: ${mErr.message}`);
+
+      if (failures.length) return json({ error: `Lock-out incomplete: ${failures.join("; ")}` }, 500);
+      return json({ success: true, locked: true, accounts: idList.length, upcoming_jobs: await upcomingJobCount(user_id) });
+    }
+
+    if (action === "restore_access") {
+      if (!user_id) return json({ error: "user_id required" }, 400);
+      // Only the main login comes back. A stray second login stays locked, and
+      // the old roster link stays dead; send a fresh one if they need it.
+      const { error: unErr } = await adminClient.auth.admin.updateUserById(user_id, { ban_duration: "none" });
+      if (unErr) return json({ error: unErr.message }, 400);
+      return json({ success: true, locked: false });
+    }
+
     if (action === "remove") {
       await adminClient.from("user_roles").delete().eq("user_id", user_id);
       await adminClient.auth.admin.deleteUser(user_id);
