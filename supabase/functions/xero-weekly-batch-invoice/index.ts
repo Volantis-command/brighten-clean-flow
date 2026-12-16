@@ -252,11 +252,14 @@ Deno.serve(async (req) => {
         // This week's open draft, if there is one: an invoice already stamped on
         // one of this client's cleans this week that is still DRAFT in Xero and
         // is not a single-clean invoice ("Job ..." reference).
+        // Only cleans dated inside THIS week count: last week's draft is still
+        // DRAFT on invoice day (Wednesday) until BJ sends it, and must never be
+        // topped up with the new week's cleans (16 Dec 2026: #1132 got 8 days).
         const { data: stamped } = await supabase
           .from('jobs')
           .select('xero_invoice_id, scheduled_date')
           .in('property_id', propertyIds)
-          .gte('scheduled_date', sweepFrom)
+          .gte('scheduled_date', weekStart)
           .lte('scheduled_date', weekEnd)
           .eq('invoice_status', 'draft')
           .not('xero_invoice_id', 'is', null)
