@@ -29,15 +29,21 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   in_progress: { label: 'In Progress', className: 'bg-[rgba(251,191,36,0.15)] text-[#FCD34D] border-0' },
   completed: { label: 'Completed', className: 'bg-[rgba(74,222,128,0.15)] text-[#4ADE80] border-0' },
   cancelled: { label: 'Cancelled', className: 'bg-[rgba(248,113,113,0.15)] text-[#F87171] border-0' },
+  // You've accepted; another cleaner on the job still has to.
+  awaiting_cleaner_acceptance: { label: 'Waiting on team', className: 'bg-[rgba(251,191,36,0.15)] text-[#FCD34D] border-0' },
 };
 
-type View = 'today' | 'tomorrow' | 'week';
+type View = 'today' | 'tomorrow' | 'week' | 'ahead';
 
 const VIEW_LABELS: Record<View, string> = {
   today: 'Today',
   tomorrow: 'Tomorrow',
   week: 'This Week',
+  ahead: 'All',
 };
+
+// "All" looks this far ahead, so shifts further out than a week still show.
+const AHEAD_DAYS = 90;
 
 export default function MyJobsPage() {
   const { user, role } = useAuth();
@@ -61,6 +67,9 @@ export default function MyJobsPage() {
     }
     if (view === 'tomorrow') {
       return { dateFrom: tomorrow, dateTo: tomorrow, headingDate: format(addDays(new Date(), 1), 'EEEE, d MMMM yyyy') };
+    }
+    if (view === 'ahead') {
+      return { dateFrom: today, dateTo: format(addDays(new Date(), AHEAD_DAYS), 'yyyy-MM-dd'), headingDate: 'Every shift coming up' };
     }
     return { dateFrom: today, dateTo: weekEnd, headingDate: `${format(new Date(), 'd MMM')} – ${format(addDays(new Date(), 6), 'd MMM')}` };
   })();
@@ -102,7 +111,7 @@ export default function MyJobsPage() {
         .select('id, scheduled_date, scheduled_time, status, estimated_duration, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, notes, client_name, properties(property_name, address, client_name, client_type, first_clean)')
         .gte('scheduled_date', dateFrom)
         .lte('scheduled_date', dateTo)
-        .in('status', ['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled'])
+        .in('status', ['scheduled', 'confirmed', 'awaiting_cleaner_acceptance', 'in_progress', 'completed', 'cancelled'])
         .order('scheduled_date', { ascending: true })
         .order('scheduled_time', { ascending: true });
 
@@ -198,6 +207,11 @@ export default function MyJobsPage() {
     }
   };
 
+  // A job still waiting on THIS cleaner's answer lives in the "need your
+  // response" list below, so leave it out here to avoid showing it twice.
+  const pendingIds = new Set(pendingOffers.map((j: any) => j.id));
+  const listJobs = jobs.filter((j: any) => !pendingIds.has(j.id));
+
   if (isLoading && loadingPending) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -211,14 +225,14 @@ export default function MyJobsPage() {
       {/* ── Jobs by view — today first, always at the top ── */}
       <div>
         <h1 className="text-2xl font-extrabold text-foreground">
-          {view === 'week' ? 'My Jobs' : `${VIEW_LABELS[view]}'s Jobs`}
+          {view === 'week' || view === 'ahead' ? 'My Jobs' : `${VIEW_LABELS[view]}'s Jobs`}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">{headingDate}</p>
       </div>
 
       {/* Segmented control: Today / Tomorrow / This Week */}
       <div className="bg-card rounded-2xl border border-border p-1 flex gap-1">
-        {(['today', 'tomorrow', 'week'] as View[]).map((v) => (
+        {(['today', 'tomorrow', 'week', 'ahead'] as View[]).map((v) => (
           <button
             key={v}
             onClick={() => setView(v)}
@@ -233,18 +247,19 @@ export default function MyJobsPage() {
         ))}
       </div>
 
-      {jobs.length === 0 ? (
+      {listJobs.length === 0 ? (
         <div className="bg-card rounded-2xl border border-border p-8 text-center">
           <p className="text-3xl mb-2">🌴</p>
           <p className="font-bold text-foreground">
             {view === 'today' ? 'No jobs scheduled for today.'
               : view === 'tomorrow' ? 'No jobs scheduled for tomorrow.'
+              : view === 'ahead' ? 'No jobs coming up.'
               : 'No jobs scheduled this week.'}
           </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {jobs.map((job: any) => {
+          {listJobs.map((job: any) => {
             const st = STATUS_CONFIG[job.status] ?? { label: job.status, className: 'bg-muted text-muted-foreground' };
             const serviceLabel = job.client_type === 'airbnb' ? 'Airbnb Turnover' : 'House Clean';
             const durationHrs = job.estimated_duration ? `${(job.estimated_duration / 60).toFixed(1)} hrs` : null;
