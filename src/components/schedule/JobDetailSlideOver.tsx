@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, MapPin, Clock, Timer, Users, Send, Trash2, ExternalLink, CheckSquare, Square, FileText, Loader2 } from 'lucide-react';
+import { X, MapPin, Clock, Timer, Users, Send, Trash2, ExternalLink, CheckSquare, Square, FileText, Loader2, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -79,6 +79,8 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   // is React error #310 (the 9 Aug black-screen crash).
   const [approving, setApproving] = useState<null | 'approve' | 'request_change'>(null);
   const [overriding, setOverriding] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [savingFlag, setSavingFlag] = useState<'owner' | 'b2b' | null>(null);
 
   if (!job) return null;
 
@@ -344,7 +346,6 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   // Owner clean / back to back, set by hand. Marked 'manual' so the nightly
   // Guesty and Resly syncs never undo it. Both flags are written together so
   // the one not being changed keeps its current value.
-  const [savingFlag, setSavingFlag] = useState<'owner' | 'b2b' | null>(null);
   const handleFlagToggle = async (flag: 'owner' | 'b2b') => {
     setSavingFlag(flag);
     const owner = job.is_owner_stay === true;
@@ -367,6 +368,23 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
     toast.success(flag === 'owner'
       ? (patch.is_owner_stay ? 'Marked as an owner clean' : 'No longer an owner clean')
       : (patch.is_back_to_back ? 'Marked back to back' : 'No longer back to back'));
+  };
+
+  // A booked clean someone moved by hand is locked (DB trigger
+  // jobs_date_lock), so the Guesty/Resly/Hostaway/iCal syncs stop moving it
+  // back to the booking's date. Unlocking hands it back to the booking: the
+  // next sync puts it on the booking's date again.
+  const handleUnlockDate = async () => {
+    setUnlocking(true);
+    const { error } = await supabase.from('jobs').update({ date_locked: false } as any).eq('id', job.id);
+    setUnlocking(false);
+    if (error) {
+      toast.error(`Could not unlock: ${error.message}`);
+      return;
+    }
+    Object.assign(job, { date_locked: false, sync_conflict_reason: null });
+    queryClient.invalidateQueries({ queryKey: ['schedule-jobs'] });
+    toast.success('Unlocked. The next booking sync will set the date from the booking.');
   };
 
   const handleStatusChange = async (newStatus: string) => {
@@ -629,6 +647,27 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
               </div>
             )}
           </div>
+
+          {(job as any).date_locked && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
+              <p className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" /> Date locked
+              </p>
+              <p className="text-xs text-amber-900">
+                Moved by hand, so the booking sync will not change this clean's date, time or cancel it.
+              </p>
+              {(job as any).sync_conflict_reason && (
+                <p className="text-xs font-bold text-amber-900">{(job as any).sync_conflict_reason}</p>
+              )}
+              <button
+                onClick={handleUnlockDate}
+                disabled={unlocking}
+                className="text-xs font-bold text-amber-900 underline disabled:opacity-60"
+              >
+                {unlocking ? 'Unlocking…' : 'Unlock and follow the booking again'}
+              </button>
+            </div>
+          )}
 
           {/* A past clean nobody marked done. One tap gets it to the close-off
               block below instead of hunting through the status dropdown. */}
