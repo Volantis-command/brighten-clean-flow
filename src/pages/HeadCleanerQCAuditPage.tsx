@@ -13,6 +13,7 @@ import {
   X,
   AlertTriangle,
   MapPin,
+  Camera,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -38,6 +39,7 @@ type RoomState = {
   room_name: string;
   rating: Rating | null;
   notes: string;
+  photos: string[];
 };
 
 export default function HeadCleanerQCAuditPage() {
@@ -49,6 +51,7 @@ export default function HeadCleanerQCAuditPage() {
   const [positiveFeedback, setPositiveFeedback] = useState('');
   const [improvementFeedback, setImprovementFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadingIdx, setUploadingIdx] = useState<number | null>(null);
 
   const { data: job, isLoading } = useQuery({
     queryKey: ['qc-job', jobId],
@@ -113,6 +116,7 @@ export default function HeadCleanerQCAuditPage() {
           room_name: r.room_name,
           rating: r.rating as Rating,
           notes: r.notes || '',
+          photos: Array.isArray(r.photo_urls) ? r.photo_urls : [],
         }))
       );
       if (existingAudit) {
@@ -121,7 +125,7 @@ export default function HeadCleanerQCAuditPage() {
         setImprovementFeedback(existingAudit.improvement_feedback || '');
       }
     } else {
-      setRooms(list.map((r) => ({ room_name: r, rating: null, notes: '' })));
+      setRooms(list.map((r) => ({ room_name: r, rating: null, notes: '', photos: [] })));
     }
   }, [job, existingRooms, existingAudit, initialised]);
 
@@ -131,6 +135,34 @@ export default function HeadCleanerQCAuditPage() {
 
   const setRoomNotes = (idx: number, notes: string) => {
     setRooms((prev) => prev.map((r, i) => (i === idx ? { ...r, notes } : r)));
+  };
+
+  // QC photos (BJ, 23 Dec 2026). Uploaded straight away so nothing is lost if
+  // the phone locks; saved against the room when the audit is submitted.
+  const addRoomPhotos = async (idx: number, files: FileList | null) => {
+    if (!files?.length || !job) return;
+    setUploadingIdx(idx);
+    const urls: string[] = [];
+    try {
+      for (const file of Array.from(files)) {
+        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+        const path = `qc/${job.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+        const { error } = await supabase.storage.from('job-photos').upload(path, file, { contentType: file.type || 'image/jpeg' });
+        if (error) throw error;
+        urls.push(supabase.storage.from('job-photos').getPublicUrl(path).data.publicUrl);
+      }
+    } catch (e: any) {
+      toast.error(`Photo did not upload: ${e.message}`);
+    } finally {
+      if (urls.length) {
+        setRooms((prev) => prev.map((r, i) => (i === idx ? { ...r, photos: [...r.photos, ...urls] } : r)));
+      }
+      setUploadingIdx(null);
+    }
+  };
+
+  const removeRoomPhoto = (idx: number, url: string) => {
+    setRooms((prev) => prev.map((r, i) => (i === idx ? { ...r, photos: r.photos.filter((u) => u !== url) } : r)));
   };
 
   const submit = async () => {
@@ -202,8 +234,10 @@ export default function HeadCleanerQCAuditPage() {
         room_name: r.room_name,
         rating: r.rating,
         notes: r.notes || null,
+        photo_urls: r.photos,
       }));
-      await supabase.from('qc_audit_rooms').insert(rows);
+      const { error: roomsErr } = await supabase.from('qc_audit_rooms').insert(rows as any);
+      if (roomsErr) throw roomsErr;
 
       // On fail: create revisit job
       if (fails > 0) {
@@ -369,6 +403,36 @@ export default function HeadCleanerQCAuditPage() {
                 className="text-sm"
               />
             )}
+            {r.photos.length > 0 && (
+              <div className="grid grid-cols-4 gap-2">
+                {r.photos.map((url) => (
+                  <div key={url} className="relative">
+                    <a href={url} target="_blank" rel="noreferrer">
+                      <img src={url} alt={`${r.room_name} QC`} className="h-20 w-full rounded-lg object-cover border border-border" />
+                    </a>
+                    <button
+                      onClick={() => removeRoomPhoto(idx, url)}
+                      className="absolute -top-1.5 -right-1.5 rounded-full bg-foreground text-background p-0.5"
+                      aria-label="Remove photo"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border py-2.5 text-xs font-bold text-muted-foreground hover:border-primary hover:text-primary">
+              {uploadingIdx === idx ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+              {uploadingIdx === idx ? 'Uploading…' : r.photos.length ? 'Add more photos' : 'Add photos'}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                disabled={uploadingIdx !== null}
+                onChange={(e) => { addRoomPhotos(idx, e.target.files); e.target.value = ''; }}
+              />
+            </label>
           </div>
         ))}
       </div>

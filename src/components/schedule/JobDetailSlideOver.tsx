@@ -419,6 +419,7 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
     Object.assign(job, patch);
     queryClient.invalidateQueries({ queryKey: ['schedule-jobs'] });
     queryClient.invalidateQueries({ queryKey: ['head-cleaner-qc-jobs'] });
+    queryClient.invalidateQueries({ queryKey: ['my-qc-jobs'] });
     const who = qcCheckers.find((c) => c.id === qc_assignee_id)?.name;
     toast.success(who ? `${who} will QC this clean` : 'QC removed from this clean');
   };

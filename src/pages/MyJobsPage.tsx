@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
 import { format, parseISO, addDays, startOfDay } from 'date-fns';
-import { MapPin, Clock, ChevronRight, Loader2, Check, X, GraduationCap } from 'lucide-react';
+import { MapPin, Clock, ChevronRight, Loader2, Check, X, GraduationCap, ClipboardCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useState } from 'react';
@@ -170,6 +170,30 @@ export default function MyJobsPage() {
     },
   });
 
+  // Cleans this person has been asked to QC (picked on the calendar job panel,
+  // 23 Dec 2026), for the same days as the tab. Done ones show as done.
+  const { data: myQcJobs = [] } = useQuery({
+    queryKey: ['my-qc-jobs', user?.id, dateFrom, dateTo],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from('jobs')
+        .select('id, scheduled_date, scheduled_time, status, properties(property_name, address)')
+        .eq('qc_assignee_id', user!.id)
+        .neq('status', 'cancelled')
+        .gte('scheduled_date', dateFrom)
+        .lte('scheduled_date', dateTo)
+        .order('scheduled_date', { ascending: true })
+        .order('scheduled_time', { ascending: true });
+      if (error) throw error;
+      const rows = (data as any[]) || [];
+      if (!rows.length) return [];
+      const { data: audits } = await supabase.from('qc_audits').select('job_id').in('job_id', rows.map((r) => r.id));
+      const done = new Set(((audits as any[]) || []).map((a) => a.job_id));
+      return rows.map((r) => ({ ...r, qc_done: done.has(r.id) }));
+    },
+  });
+
   const handleAccept = async (job: any) => {
     if (!user) return;
     setSubmitting(true);
@@ -246,6 +270,47 @@ export default function MyJobsPage() {
           </button>
         ))}
       </div>
+
+      {myQcJobs.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="text-sm font-extrabold text-foreground uppercase flex items-center gap-1.5">
+            <ClipboardCheck className="h-4 w-4 text-primary" /> Quality checks ({myQcJobs.length})
+          </h2>
+          {myQcJobs.map((q: any) => (
+            <button
+              key={q.id}
+              onClick={() => navigate(`/qc/${q.id}`)}
+              className={`w-full text-left rounded-2xl border-2 p-4 transition-colors ${
+                q.qc_done ? 'border-border bg-card opacity-70' : 'border-primary/40 bg-primary/5 hover:border-primary'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-bold text-foreground truncate">{q.properties?.property_name || 'Property'}</p>
+                  {q.properties?.address && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5 truncate">
+                      <MapPin className="h-3 w-3 shrink-0" /> {q.properties.address}
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+                    <Clock className="h-3 w-3" />
+                    {q.scheduled_date ? format(new Date(`${q.scheduled_date}T00:00:00`), 'EEE d MMM') : ''}
+                    {q.scheduled_time ? ` · clean starts ${String(q.scheduled_time).slice(0, 5)}` : ''}
+                  </p>
+                  <span className={`inline-block mt-2 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    q.qc_done ? 'bg-muted text-muted-foreground'
+                      : q.status === 'completed' ? 'bg-accent text-accent-foreground'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}>
+                    {q.qc_done ? 'QC DONE' : q.status === 'completed' ? 'READY TO QC' : 'CLEAN NOT FINISHED YET'}
+                  </span>
+                </div>
+                <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
 
       {listJobs.length === 0 ? (
         <div className="bg-card rounded-2xl border border-border p-8 text-center">
