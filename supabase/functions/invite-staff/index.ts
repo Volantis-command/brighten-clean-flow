@@ -141,6 +141,18 @@ Deno.serve(async (req) => {
               { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
             );
           }
+
+          // Login is by text code, matched on the mobile number, so two staff
+          // on one number means one of them can never sign in as themselves.
+          if (isCreatingStaff && hasStaffRole) {
+            const { data: owner } = await adminClient
+              .from("profiles").select("full_name").eq("id", profile.id).maybeSingle();
+            const who = (owner as any)?.full_name || "another staff member";
+            return new Response(
+              JSON.stringify({ error: `That mobile number is already on file for ${who}. Every staff member needs their own number to log in.` }),
+              { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
         }
       }
 
@@ -267,6 +279,32 @@ Deno.serve(async (req) => {
               error: who
                 ? `${email} is already the login for ${who}. Open that client to add a property, or use a different email address.`
                 : `${email} already belongs to a client. Open that client to add a property, or use a different email address.`,
+            }),
+            { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        // ADDING STAFF MUST NEVER TAKE OVER AN EXISTING STAFF MEMBER EITHER.
+        //
+        // BJ, 23 Dec 2026: added Juan Arrieta with the placeholder email
+        // unsure@unsure.com, then added Blanco Lenta with the same placeholder.
+        // No second person was created. Juan's account was renamed "Blanco
+        // Lenta", given her number, and Blanco's login link went out against
+        // Juan's account. When Juan submitted his form it renamed the account
+        // back, and Blanco vanished from the Staff page.
+        //
+        // The client-over-client hole above was closed on 6 Nov; staff over
+        // staff was the same hole on the other side. Create Account means a
+        // new person. Changing an existing person's role is done in Edit.
+        if (isCreatingStaff && hasStaffRole) {
+          const { data: owner } = await adminClient
+            .from("profiles").select("full_name").eq("id", newUserId).maybeSingle();
+          const who = (owner as any)?.full_name;
+          return new Response(
+            JSON.stringify({
+              error: who
+                ? `${email} is already the login for ${who}. Every staff member needs their own email address.`
+                : `${email} already belongs to a staff member. Every staff member needs their own email address.`,
             }),
             { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
