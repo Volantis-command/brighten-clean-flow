@@ -15,8 +15,10 @@ type CompletedJob = {
   cleaner_3_id: string | null;
   cleaner_4_id: string | null;
   properties?: { property_name: string | null; address: string | null } | null;
+  qc_assignee_id?: string | null;
   qc_status?: 'pending' | 'audited';
   cleaner_names?: string[];
+  checker_name?: string | null;
 };
 
 export default function HeadCleanerQCPage() {
@@ -25,14 +27,19 @@ export default function HeadCleanerQCPage() {
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ['head-cleaner-qc-jobs'],
     queryFn: async () => {
+      // QC is opt-in (23 Dec 2026). This used to list the last 40 completed
+      // cleans with no audit, so the list was every clean and meant nothing.
+      // Now a clean is here only when an admin picked someone to QC it from the
+      // job panel on the calendar.
       const { data: completed, error } = await supabase
         .from('jobs')
         .select(
-          'id, scheduled_date, scheduled_time, status, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address)'
+          'id, scheduled_date, scheduled_time, status, qc_assignee_id, cleaner_1_id, cleaner_2_id, cleaner_3_id, cleaner_4_id, properties(property_name, address)'
         )
-        .eq('status', 'completed')
-        .order('scheduled_date', { ascending: false })
-        .limit(40);
+        .not('qc_assignee_id', 'is', null)
+        .neq('status', 'cancelled')
+        .order('scheduled_date', { ascending: true })
+        .limit(200);
       if (error) throw error;
 
       const jobIds = (completed ?? []).map((j: any) => j.id);
@@ -50,6 +57,7 @@ export default function HeadCleanerQCPage() {
       const cleanerIds = new Set<string>();
       (completed ?? []).forEach((j: any) => {
         jobCleanerIds(j).forEach((id) => cleanerIds.add(id));
+        if (j.qc_assignee_id) cleanerIds.add(j.qc_assignee_id);
       });
 
       const profileMap: Record<string, string> = {};
@@ -68,12 +76,13 @@ export default function HeadCleanerQCPage() {
         qc_status: auditedSet.has(j.id) ? 'audited' : 'pending',
         cleaner_names: jobCleanerIds(j)
           .map((id: string) => profileMap[id] || 'Unknown'),
+        checker_name: j.qc_assignee_id ? profileMap[j.qc_assignee_id] || null : null,
       })) as CompletedJob[];
     },
   });
 
   const pending = jobs.filter((j) => j.qc_status === 'pending');
-  const audited = jobs.filter((j) => j.qc_status === 'audited');
+  const audited = jobs.filter((j) => j.qc_status === 'audited').reverse();
 
   if (isLoading) {
     return (
@@ -90,7 +99,7 @@ export default function HeadCleanerQCPage() {
           <ClipboardCheck className="h-6 w-6 text-primary" /> Quality Control
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Audit recently completed jobs for hotel-quality standard.
+          Cleans picked for a quality check. To add one, open the clean on the Schedule and choose who will QC it.
         </p>
       </div>
 
@@ -101,7 +110,7 @@ export default function HeadCleanerQCPage() {
         {pending.length === 0 ? (
           <div className="bg-card rounded-2xl border border-border p-6 text-center">
             <p className="text-3xl mb-2">✓</p>
-            <p className="text-sm text-muted-foreground">All caught up.</p>
+            <p className="text-sm text-muted-foreground">Nothing to QC. Pick cleans from the Schedule.</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -128,9 +137,14 @@ export default function HeadCleanerQCPage() {
                         : '—'}{' '}
                       · {j.cleaner_names?.join(' & ') || 'Unassigned'}
                     </p>
-                    <span className="inline-block mt-2 text-[10px] font-bold bg-accent text-accent-foreground px-2 py-0.5 rounded-full">
-                      AUDIT NEEDED
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      <span className="inline-block text-[10px] font-bold bg-accent text-accent-foreground px-2 py-0.5 rounded-full">
+                        {j.status === 'completed' ? 'AUDIT NEEDED' : 'CLEAN NOT FINISHED YET'}
+                      </span>
+                      {j.checker_name && (
+                        <span className="text-[10px] font-bold text-muted-foreground">QC: {j.checker_name}</span>
+                      )}
+                    </div>
                   </div>
                   <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
                 </div>

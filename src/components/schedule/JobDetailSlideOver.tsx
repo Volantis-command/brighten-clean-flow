@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, MapPin, Clock, Timer, Users, Send, Trash2, ExternalLink, CheckSquare, Square, FileText, Loader2, Lock } from 'lucide-react';
+import { X, MapPin, Clock, Timer, Users, Send, Trash2, ExternalLink, CheckSquare, Square, FileText, Loader2, Lock, ClipboardCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -81,6 +81,24 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
   const [overriding, setOverriding] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [savingFlag, setSavingFlag] = useState<'owner' | 'b2b' | null>(null);
+  const [savingQc, setSavingQc] = useState(false);
+
+  // People who can QC a clean: admins and head cleaners (Jess, Soki, BJ).
+  const { data: qcCheckers = [] } = useQuery({
+    queryKey: ['qc-checkers'],
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data: roles, error } = await supabase
+        .from('user_roles').select('user_id').in('role', ['admin', 'head_cleaner'] as any);
+      if (error) throw error;
+      const ids = Array.from(new Set((roles || []).map((r: any) => r.user_id)));
+      if (!ids.length) return [];
+      const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids);
+      return ((profs || []) as any[])
+        .map((p) => ({ id: p.id as string, name: (p.full_name as string) || 'Staff' }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+  });
 
   if (!job) return null;
 
@@ -387,6 +405,24 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
     toast.success('Unlocked. The next booking sync will set the date from the booking.');
   };
 
+  // QC is opt-in: only cleans with a checker show on the Quality (QC) page.
+  const handleQcAssign = async (value: string) => {
+    const qc_assignee_id = value === '__none__' ? null : value;
+    const patch = { qc_assignee_id, qc_assigned_at: qc_assignee_id ? new Date().toISOString() : null };
+    setSavingQc(true);
+    const { error } = await supabase.from('jobs').update(patch as any).eq('id', job.id);
+    setSavingQc(false);
+    if (error) {
+      toast.error(`Could not save QC: ${error.message}`);
+      return;
+    }
+    Object.assign(job, patch);
+    queryClient.invalidateQueries({ queryKey: ['schedule-jobs'] });
+    queryClient.invalidateQueries({ queryKey: ['head-cleaner-qc-jobs'] });
+    const who = qcCheckers.find((c) => c.id === qc_assignee_id)?.name;
+    toast.success(who ? `${who} will QC this clean` : 'QC removed from this clean');
+  };
+
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
     const { error } = await supabase.from('jobs').update({ status: newStatus }).eq('id', job.id);
@@ -668,6 +704,23 @@ export function JobDetailSlideOver({ job, nameMap, acceptances, onClose }: JobDe
               </button>
             </div>
           )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+              <ClipboardCheck className="h-3.5 w-3.5" /> Quality check
+            </label>
+            <select
+              value={(job as any).qc_assignee_id || '__none__'}
+              onChange={(e) => handleQcAssign(e.target.value)}
+              disabled={savingQc}
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm disabled:opacity-60"
+            >
+              <option value="__none__">No QC for this clean</option>
+              {qcCheckers.map((c) => (
+                <option key={c.id} value={c.id}>{c.name} to QC this clean</option>
+              ))}
+            </select>
+          </div>
 
           {/* A past clean nobody marked done. One tap gets it to the close-off
               block below instead of hunting through the status dropdown. */}
