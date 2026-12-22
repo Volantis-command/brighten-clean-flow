@@ -1,29 +1,9 @@
-// ── OUTGOING TEXTS ARE OFF (BJ, 8 Dec 2026: "stop all messages") ─────────────
-// Any POST to Twilio's Messages API from this function is swallowed and logged,
-// and the caller is told it worked so the rest of the flow carries on.
-//
-// ONE EXCEPTION (BJ, 14 Dec 2026: "put text messages back on for cleaners
-// only, the texts they get when they get a clean booked"): the job-offer text
-// to the cleaners on a job ({ job_id } mode, below) is allowed through.
-// Everything else here stays blocked, including direct { to, message } texts,
-// which go to clients and the office. Kill switch for the cleaner text: set
-// the secret CLEANER_JOB_SMS=off. Everything on again: SMS_ENABLED=true
-// (only with BJ's say-so).
+// Outgoing texts: staff on, clients off. See _shared/smsGate.ts.
+// The job-offer text to the cleaners on a job ({ job_id } mode) is always
+// allowed unless the secret CLEANER_JOB_SMS=off.
+import { installSmsGate } from '../_shared/smsGate.ts';
 let cleanerOfferInFlight = false;
-{
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (input: Request | URL | string, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    const isText = method === 'POST' && url.includes('api.twilio.com') && url.includes('/Messages');
-    const cleanerOfferAllowed = cleanerOfferInFlight && Deno.env.get('CLEANER_JOB_SMS') !== 'off';
-    if (isText && Deno.env.get('SMS_ENABLED') !== 'true' && !cleanerOfferAllowed) {
-      console.log('[SMS OFF] text not sent');
-      return Promise.resolve(new Response(JSON.stringify({ sid: 'SMS_DISABLED', status: 'blocked' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    }
-    return realFetch(input, init);
-  };
-}
+installSmsGate({ alsoAllow: () => cleanerOfferInFlight && Deno.env.get('CLEANER_JOB_SMS') !== 'off' });
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
