@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Canonical onboarding fields are introduced by the accompanying migration. */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, ExternalLink, FileText, IdCard, Landmark, Loader2, ShieldCheck, User, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, Eye, EyeOff, FileText, IdCard, Landmark, Loader2, ShieldCheck, User, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,7 @@ function Section({ icon: Icon, title, children }: { icon: typeof User; title: st
 
 export default function StaffOnboardingDataView({ staffId }: Props) {
   const [opening, setOpening] = useState<string | null>(null);
+  const [showAccount, setShowAccount] = useState(false);
   const { data: onb, isLoading } = useQuery({
     queryKey: ['staff-onboarding-data', staffId],
     queryFn: async () => {
@@ -81,7 +82,15 @@ export default function StaffOnboardingDataView({ staffId }: Props) {
       <Section icon={Landmark} title="Contractor & payment"><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Detail label="Contractor accepted">{yesNo(onb.is_contractor)}</Detail><Detail label="ABN status">{value(onb.abn_status)}</Detail><Detail label="ABN">{value(onb.abn)}</Detail>
         <Detail label="GST registered">{yesNo(onb.gst_registered)}</Detail><Detail label="Account name">{value(onb.bank_account_name)}</Detail><Detail label="BSB">{value(onb.bank_bsb)}</Detail>
-        <Detail label="Account number">{maskAccount(onb.bank_account_number)}</Detail>
+        <Detail label="Account number">{onb.bank_account_number ? (
+          <span className="inline-flex items-center gap-2">
+            <span className="tabular-nums">{showAccount ? String(onb.bank_account_number) : maskAccount(onb.bank_account_number)}</span>
+            <button type="button" onClick={() => setShowAccount((v) => !v)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold text-primary hover:bg-muted">
+              {showAccount ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{showAccount ? 'Hide' : 'Show'}
+            </button>
+            {showAccount && <button type="button" onClick={() => { navigator.clipboard.writeText(String(onb.bank_account_number)); toast.success('Account number copied'); }} className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold text-primary hover:bg-muted"><Copy className="h-3.5 w-3.5" />Copy</button>}
+          </span>
+        ) : '—'}</Detail>
       </dl></Section>
 
       <Section icon={IdCard} title="Identity, compliance & documents">
